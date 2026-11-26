@@ -432,14 +432,17 @@ export class UserController extends IController {
             throw new HttpError(400, "BAD_REQUEST", "email is required");
         }
 
-        await this.rateLimit("resetPassword", email.trim().toLowerCase());
+        const normalized = this.normalizeEmail(email);
 
-        const data: any = await this.firebase?.resetPassword(email);
-        data.success = true;
+        await this.rateLimit("resetPassword", normalized);
 
-        await logInfo(this.request, this.env, "reset_password", `Reset password for "${email}"`);
+        // 登録の有無を推測されないよう、Firebase の結果にかかわらず同じ応答を返す
+        const data: any = await this.firebase?.resetPassword(normalized);
+        const result = data?.error ? `failed (${data.error.message})` : "sent";
 
-        return createJsonResponse(data);
+        await logInfo(this.request, this.env, "reset_password", `Reset password for "${normalized}": ${result}`);
+
+        return createJsonResponse({ success: true });
     }
 
     /**
