@@ -412,16 +412,31 @@ export class OAuthService {
         const now = new Date().toISOString();
         const normalizedEmail = email?.trim().toLowerCase() ?? "";
         await this.db.batch([
-            this.db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
-                .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
-            this.db.prepare("UPDATE oauth_authorization_codes SET consumed_at = ? WHERE client_id = ? AND consumed_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
-                .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
-            this.db.prepare("UPDATE oauth_consent_requests SET consumed_at = ? WHERE client_id = ? AND consumed_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
-                .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
-            this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
-                .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
-            this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
-                .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail)
+            this.db.prepare(
+                `UPDATE oauth_grants SET revoked_at = ?
+                 WHERE client_id = ? AND revoked_at IS NULL
+                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))`
+            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+            this.db.prepare(
+                `UPDATE oauth_authorization_codes SET consumed_at = ?
+                 WHERE client_id = ? AND consumed_at IS NULL
+                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))`
+            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+            this.db.prepare(
+                `UPDATE oauth_consent_requests SET consumed_at = ?
+                 WHERE client_id = ? AND consumed_at IS NULL
+                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))`
+            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+            this.db.prepare(
+                `UPDATE oauth_access_tokens SET revoked_at = ?
+                 WHERE client_id = ? AND revoked_at IS NULL
+                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))`
+            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+            this.db.prepare(
+                `UPDATE oauth_refresh_tokens SET revoked_at = ?
+                 WHERE client_id = ? AND revoked_at IS NULL
+                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))`
+            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail)
         ]);
     }
 
