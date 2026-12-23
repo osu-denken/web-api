@@ -1,6 +1,6 @@
 import { HttpError } from "../util/HttpError";
 import { Permission } from "../util/permission";
-import { createJsonResponse, generateInviteCode, logInfo } from "../util/utils";
+import { createJsonResponse, generateInviteCode, logInfo, sha256 } from "../util/utils";
 import { IController } from "./IController";
 
 export class InviteController extends IController {    
@@ -29,8 +29,9 @@ export class InviteController extends IController {
         
         // 発行者の localId は未認証で叩けるこのエンドポイントから返してはならない
         const localId = await this.env.INVITE_CODE.get(code);
+        const accountInvite = await this.accounts?.findInvite(await sha256(code));
 
-        return createJsonResponse({ valid: Boolean(localId) });
+        return createJsonResponse({ valid: Boolean(localId || accountInvite) });
     }
 
     public async create() {
