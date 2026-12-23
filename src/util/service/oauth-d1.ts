@@ -359,6 +359,77 @@ export class OAuthService {
         ]);
     }
 
+    /**
+     * Resolve a Kansuke-authenticated university member. The caller must be the
+     * registered confidential Kansuke application; email is supplied only by
+     * its authenticated server-side session, never by the browser.
+     */
+    private async resolveKansukeMember(email: string, studentId?: string) {
+        const normalizedEmail = email.trim().toLowerCase();
+        if (!normalizedEmail || !/^[^\\s@]+@ge\\.osaka-sandai\\.ac\\.jp$/.test(normalizedEmail))
+            throw HttpError.createForbidden("A verified university email address is required");
+        const row = await this.db.prepare(
+            "SELECT id, student_id, email, local_id, status FROM members WHERE lower(email) = ?"
+        ).bind(normalizedEmail).first<{ id: number; student_id: string; email: string; local_id: string | null; status: string }>();
+        if (!row || row.status !== "active")
+            throw HttpError.createForbidden("No active web-api member matches this Kansuke account");
+        if (studentId && row.student_id.toLowerCase() !== studentId.trim().toLowerCase())
+            throw HttpError.createForbidden("Student ID and email do not match the same member");
+        return {
+            localId: row.local_id || `kansuke-member:${row.id}`,
+            email: row.email.toLowerCase(),
+            studentId: row.student_id
+        };
+    }
+
+    async authorizeKansukeUser(input: {
+        clientId: string; clientSecret: string; email: string; studentId?: string;
+    }) {
+        await this.authenticateClient(input.clientId, input.clientSecret);
+        const member = await this.resolveKansukeMember(input.email, input.studentId);
+        await this.grantAuthorization({
+            clientId: input.clientId,
+            firebaseUid: member.localId,
+            email: member.email,
+            scopes: ["api"]
+        });
+        return { connected: true, email: member.email, studentId: member.studentId };
+    }
+
+    async issueKansukeToken(input: {
+        clientId: string; clientSecret: string; email: string; studentId?: string;
+    }) {
+        await this.authenticateClient(input.clientId, input.clientSecret);
+        const member = await this.resolveKansukeMember(input.email, input.studentId);
+        if (!await this.hasActiveGrant(input.clientId, member.localId, ["api"]))
+            throw HttpError.createForbidden("Kansuke has not been authorized by this user");
+        return await this.issueTokenPair({
+            clientId: input.clientId,
+            firebaseUid: member.localId,
+            email: member.email,
+            scopes: ["api"]
+        });
+    }
+
+    async kansukeGrantStatus(input: {
+        clientId: string; clientSecret: string; email: string; studentId?: string;
+    }) {
+        await this.authenticateClient(input.clientId, input.clientSecret);
+        const member = await this.resolveKansukeMember(input.email, input.studentId);
+        const connected = await this.hasActiveGrant(input.clientId, member.localId, ["api"]);
+        const app = await this.getActiveApp(input.clientId);
+        return { connected, email: member.email, studentId: member.studentId, appName: app?.name ?? "" };
+    }
+
+    async revokeKansukeUser(input: {
+        clientId: string; clientSecret: string; email: string; studentId?: string;
+    }) {
+        await this.authenticateClient(input.clientId, input.clientSecret);
+        const member = await this.resolveKansukeMember(input.email, input.studentId);
+        await this.revokeGrant(member.localId, input.clientId);
+        return { connected: false };
+    }
+
     async appForAuthorization(clientId: string, redirectUri: string, requestedScopes: string[]) {
         const app = await this.getActiveApp(clientId);
         if (!app) throw HttpError.createBadRequest("Unknown or disabled OAuth application");
