@@ -623,7 +623,7 @@ export class OAuthService {
             (!!requestEmail && !!signedInEmail && requestEmail === signedInEmail) ||
             (!!requestStudentId && !!signedInStudentId && requestStudentId === signedInStudentId);
         if (!matches)
-            throw HttpError.createForbidden("Sign in with the web-api account that matches the Kansuke account");
+            throw HttpError.createForbidden("Kansukeで連携を開始した本人のweb-apiアカウントでログインしてください");
     }
 
     async getKansukeConsentRequest(requestId: string, identity: KansukeConsentIdentity) {
