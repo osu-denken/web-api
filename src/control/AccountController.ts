@@ -42,6 +42,7 @@ export class AccountController extends IController {
         switch (this.path[1]) {
             case "list": return this.list();
             case "invite": return this.invite();
+            case "accept-invite": return this.acceptInvite();
             case "update": return this.update();
             case "cancel-invite": return this.cancelInvite();
         }
@@ -101,6 +102,20 @@ export class AccountController extends IController {
             `Invite account for ${email} by ${auth.user.localId}`);
 
         return createJsonResponse({ success: true, token, email, name, expiresAt });
+    }
+
+    /** 既存の Firebase アカウントで招待を受け取る。メール確認済みかつ招待先と一致する場合のみ許可。 */
+    public async acceptInvite() {
+        if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        const user = await this.checkAuth();
+        if (!user.email || !user.emailVerified)
+            throw HttpError.createForbidden("Verify the invited email address before accepting this invitation");
+        const { token } = await this.request.json() as { token?: string };
+        if (!token) throw HttpError.createBadRequest("token is required");
+        const account = await this.repository.acceptInvite(await sha256(token), user.localId, user.email);
+        await logInfo(this.request, this.env, "account_invite_accept",
+            `Accept account invitation #${account.id} by ${user.localId}`);
+        return createJsonResponse({ success: true });
     }
 
     /** 名簿外アカウントの表示名・権限・有効状態を変更する。 */
