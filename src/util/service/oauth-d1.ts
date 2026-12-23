@@ -419,7 +419,8 @@ export class OAuthService {
         for (const app of results) {
             const previous = unique.get(app.client_id);
             if (!previous || (previous.revoked_at && !app.revoked_at) ||
-                Date.parse(app.granted_at) > Date.parse(previous.granted_at)) {
+                (!!previous.revoked_at === !!app.revoked_at &&
+                    Date.parse(app.granted_at) > Date.parse(previous.granted_at))) {
                 unique.set(app.client_id, app);
             }
         }
