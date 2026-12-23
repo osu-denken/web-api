@@ -201,8 +201,8 @@ export class OAuthService {
         const scopes = JSON.stringify(input.scopes);
         await this.db.batch([
             this.db.prepare(
-                "INSERT INTO oauth_access_tokens (token_hash, client_id, firebase_uid, email, scopes, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
-            ).bind(await sha256(accessToken), input.clientId, input.firebaseUid, input.email.toLowerCase(), scopes, isoAfter(ACCESS_TOKEN_TTL_SECONDS)),
+                "INSERT INTO oauth_access_tokens (token_hash, family_id, client_id, firebase_uid, email, scopes, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+            ).bind(await sha256(accessToken), familyId, input.clientId, input.firebaseUid, input.email.toLowerCase(), scopes, isoAfter(ACCESS_TOKEN_TTL_SECONDS)),
             this.db.prepare(
                 "INSERT INTO oauth_refresh_tokens (token_hash, family_id, client_id, firebase_uid, email, scopes, expires_at, family_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
             ).bind(await sha256(refreshToken), familyId, input.clientId, input.firebaseUid, input.email.toLowerCase(), scopes,
@@ -258,7 +258,9 @@ export class OAuthService {
         await this.authenticateClient(input.clientId, input.clientSecret);
         const tokenHash = await sha256(input.refreshToken);
         const row = await this.db.prepare(
-            "SELECT * FROM oauth_refresh_tokens WHERE token_hash = ? AND client_id = ?"
+            `SELECT r.* FROM oauth_refresh_tokens r
+             INNER JOIN oauth_grants g ON g.client_id = r.client_id AND g.firebase_uid = r.firebase_uid AND g.revoked_at IS NULL
+             WHERE r.token_hash = ? AND r.client_id = ?`
         ).bind(tokenHash, input.clientId).first<RefreshTokenRow>();
         if (!row || row.revoked_at || Date.parse(row.expires_at) <= Date.now() || Date.parse(row.family_expires_at) <= Date.now())
             throw HttpError.createUnauthorized("Refresh token is invalid or expired");
@@ -267,8 +269,8 @@ export class OAuthService {
             await this.db.batch([
                 this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL")
                     .bind(new Date().toISOString(), row.family_id),
-                this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND firebase_uid = ? AND revoked_at IS NULL")
-                    .bind(new Date().toISOString(), row.client_id, row.firebase_uid)
+                this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL")
+                    .bind(new Date().toISOString(), row.family_id)
             ]);
             throw HttpError.createUnauthorized("Refresh token reuse detected; reconnect the application");
         }
