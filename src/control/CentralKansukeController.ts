@@ -81,9 +81,9 @@ export class CentralKansukeController extends IController {
         const email = String(auth.user.email ?? "").trim().toLowerCase();
         if (!email) throw HttpError.createUnauthorized("A verified email address is required");
 
-        // 古い応答本文を残し続けない。キューと結果は最大24時間で整理する。
+        // 次回依頼登録時に24時間より古い完了済み・待機中レコードを整理する。処理中は削除しない。
         await this.db.prepare(
-            "DELETE FROM central_kansuke_requests WHERE created_at < ?"
+            "DELETE FROM central_kansuke_requests WHERE created_at < ? AND status != 'processing'"
         ).bind(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).run();
 
         const recent = await this.db.prepare(
