@@ -161,6 +161,7 @@ export class OAuthController extends IController {
     private async authorize() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         const user = await this.requireFirebaseUser();
+        const auth = await this.resolveAuth();
         const body = await this.readJson<AuthorizeBody>();
         const clientId = body.client_id?.trim();
         const redirectUri = body.redirect_uri?.trim();
@@ -195,7 +196,11 @@ export class OAuthController extends IController {
 
         if (!alreadyGranted) {
             await this.oauth.grantAuthorization({
-                clientId, firebaseUid: user.localId, email: user.email!, scopes: app.scopes
+                clientId,
+                firebaseUid: user.localId,
+                email: user.email!,
+                studentId: auth.member.studentId,
+                scopes: app.scopes
             });
         }
         const code = await this.oauth.issueAuthorizationCode({
@@ -445,6 +450,7 @@ export class OAuthController extends IController {
     private async revokeConnectedApp() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         const user = await this.requireFirebaseUser();
+        const auth = await this.resolveAuth();
         const { clientId } = await this.readJson<{ clientId?: string }>();
         if (!clientId) throw HttpError.createBadRequest("clientId is required");
         await this.oauth.revokeGrant(user.localId, clientId, user.email, auth.member.studentId);
