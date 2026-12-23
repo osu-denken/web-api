@@ -200,10 +200,6 @@ export class UserController extends IController {
         if (!credential) throw new HttpError(400, "BAD_REQUEST", "credential is required");
 
         // 署名検証前でも、明らかにドメイン外なら Firebase アカウントを作らせずに弾く
-        const claimEmail = this.peekEmail(credential);
-        if (!claimEmail || !claimEmail.endsWith(this.env.ALLOWED_EMAIL_DOMAIN))
-            throw HttpError.createForbidden(`Email must be from ${this.env.ALLOWED_EMAIL_DOMAIN} domain`);
-
         const requestUri = this.request.headers.get("Origin") ?? "https://" + this.env.SITE_DOMAIN;
         const data: any = await this.firebase.signInWithIdp(credential, "google.com", requestUri);
 
@@ -240,8 +236,8 @@ export class UserController extends IController {
     }
 
     /**
-     * ログイン中のアカウントに大学 Google アカウントを連携する。
-     * 既存のパスワードユーザーが以後ソーシャルログインも使えるようにする
+     * ログイン中のアカウントに Google アカウントを連携する。
+     * 大学ドメインに限定せず、既存アカウントのログイン手段として追加できる。
      */
     public async linkGoogle() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
