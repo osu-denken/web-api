@@ -105,7 +105,7 @@ export class UserController extends IController {
         if (!this.firebase) throw HttpError.createInternalServerError("Firebase service not initialized");
 
         const body = await this.request.json() as RegisterBody;
-        const data = await new RegistrationService(this.env, this.request, this.firebase).register(body);
+        const data = await new RegistrationService(this.env, this.request, this.firebase, this.env.DB).register(body);
 
         return createJsonResponse(data);
     }
