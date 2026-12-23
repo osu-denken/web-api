@@ -242,9 +242,13 @@ export class OAuthService {
         ).bind(codeHash, input.clientId).first<AuthorizationCodeRow>();
         if (!code || code.consumed_at || Date.parse(code.expires_at) <= Date.now())
             throw HttpError.createBadRequest("Authorization code is invalid or expired");
+        const activeGrant = await this.db.prepare(
+            "SELECT 1 AS active FROM oauth_grants WHERE client_id = ? AND firebase_uid = ? AND revoked_at IS NULL"
+        ).bind(input.clientId, code.firebase_uid).first<{ active: number }>();
+        if (!activeGrant) throw HttpError.createUnauthorized("OAuth grant has been revoked");
         if (code.redirect_uri !== input.redirectUri || !safeJsonArray(app.redirect_uris).includes(input.redirectUri))
             throw HttpError.createBadRequest("redirect_uri does not match the authorization request");
-        if (!input.codeVerifier || input.codeVerifier.length < 43 || input.codeVerifier.length > 128)
+        if (!/^[A-Za-z0-9._~-]{43,128}$/.test(input.codeVerifier))
             throw HttpError.createBadRequest("Invalid PKCE code_verifier");
         const challenge = await sha256(input.codeVerifier);
         if (!constantTimeEqual(challenge, code.code_challenge))
@@ -333,6 +337,8 @@ export class OAuthService {
         await this.db.batch([
             this.db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE firebase_uid = ? AND client_id = ? AND revoked_at IS NULL")
                 .bind(now, firebaseUid, clientId),
+            this.db.prepare("UPDATE oauth_authorization_codes SET consumed_at = ? WHERE firebase_uid = ? AND client_id = ? AND consumed_at IS NULL")
+                .bind(now, firebaseUid, clientId),
             this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE firebase_uid = ? AND client_id = ? AND revoked_at IS NULL")
                 .bind(now, firebaseUid, clientId),
             this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE firebase_uid = ? AND client_id = ? AND revoked_at IS NULL")
@@ -345,6 +351,7 @@ export class OAuthService {
         await this.db.batch([
             this.db.prepare("UPDATE oauth_apps SET status = 'disabled' WHERE client_id = ?").bind(clientId),
             this.db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL").bind(now, clientId),
+            this.db.prepare("UPDATE oauth_authorization_codes SET consumed_at = ? WHERE client_id = ? AND consumed_at IS NULL").bind(now, clientId),
             this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL").bind(now, clientId),
             this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL").bind(now, clientId)
         ]);
@@ -357,6 +364,8 @@ export class OAuthService {
         const now = new Date().toISOString();
         await this.db.batch([
             this.db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE client_id = ? AND lower(email) = ? AND revoked_at IS NULL")
+                .bind(now, input.clientId, email),
+            this.db.prepare("UPDATE oauth_authorization_codes SET consumed_at = ? WHERE client_id = ? AND lower(email) = ? AND consumed_at IS NULL")
                 .bind(now, input.clientId, email),
             this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND lower(email) = ? AND revoked_at IS NULL")
                 .bind(now, input.clientId, email),
