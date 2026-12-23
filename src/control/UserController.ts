@@ -81,7 +81,11 @@ export class UserController extends IController {
     }
 
     private normalizeEmail(email: string): string {
-        return normalizeStudentEmail(email, this.env.ALLOWED_EMAIL_DOMAIN);
+        const normalized = email.trim().toLowerCase();
+        // 学籍番号・大学メールは従来どおり正規化し、招待アカウントは任意のメールを許可する
+        if (normalized.includes("@") && !normalized.endsWith(`@${this.env.ALLOWED_EMAIL_DOMAIN}`))
+            return normalized;
+        return normalizeStudentEmail(normalized, this.env.ALLOWED_EMAIL_DOMAIN);
     }
 
     /**
