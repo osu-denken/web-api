@@ -78,7 +78,7 @@ redirect_uri=https%3A%2F%2Fkansuke.example.jp%2Fapi%2Fv1%2Fauth%2Fweb-api%2Fcall
 code_verifier=...
 ```
 
-The response contains `access_token`, `refresh_token`, `token_type`, `expires_in`, `scope`, and `user.email` (the verified email associated with the authorization). A client should compare that email with the identity it authenticated locally before storing the tokens.
+The response contains `access_token`, `refresh_token`, `token_type`, `expires_in`, `scope`, and `user.email` (the verified email associated with the authorization). For roster members, `user.studentId` is also returned. A client should match the verified email or student ID with the identity it authenticated locally before storing the tokens.
 
 ## API calls
 
