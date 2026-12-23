@@ -350,6 +350,21 @@ export class OAuthService {
         ]);
     }
 
+    async revokeClientGrant(input: { clientId: string; clientSecret: string; email: string }): Promise<void> {
+        await this.authenticateClient(input.clientId, input.clientSecret);
+        const email = input.email.trim().toLowerCase();
+        if (!email) throw HttpError.createBadRequest("email is required");
+        const now = new Date().toISOString();
+        await this.db.batch([
+            this.db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE client_id = ? AND lower(email) = ? AND revoked_at IS NULL")
+                .bind(now, input.clientId, email),
+            this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND lower(email) = ? AND revoked_at IS NULL")
+                .bind(now, input.clientId, email),
+            this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND lower(email) = ? AND revoked_at IS NULL")
+                .bind(now, input.clientId, email)
+        ]);
+    }
+
     async revokeClientToken(input: { clientId: string; clientSecret: string; token: string }): Promise<void> {
         await this.authenticateClient(input.clientId, input.clientSecret);
         const hash = await sha256(input.token);
