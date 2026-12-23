@@ -131,11 +131,8 @@ export class CentralKansukeController extends IController {
             SET status = 'processing', updated_at = ?
             WHERE id = (
                 SELECT id FROM central_kansuke_requests
-                WHERE expires_at > ?
-                  AND (
-                    status = 'queued'
-                    OR (status = 'processing' AND updated_at < ?)
-                  )
+                WHERE (status = 'queued' AND expires_at > ?)
+                   OR (status = 'processing' AND updated_at < ?)
                 ORDER BY created_at
                 LIMIT 1
             )
