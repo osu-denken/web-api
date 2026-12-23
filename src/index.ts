@@ -19,6 +19,8 @@ import { PrivatePostController } from "./control/PrivatePostController";
 import { SitePageController } from "./control/SitePageController";
 import { LogController } from "./control/LogController";
 import { GitHubController } from "./control/GitHubController";
+import { AccountRepository } from "./util/service/accounts-d1";
+import { AccountController } from "./control/AccountController";
 
 type ControllerFactory = (path: string[]) => IController;
 
@@ -32,7 +34,7 @@ const routes: Record<string, ControllerFactory> = {
   "discord": (path) => new PortalController(path),
   "github": (path) => new GitHubController(path),
   "switchbot": (path) => new SwitchBotController(path),
-  "members": (path) => new MemberController(path),
+  "members": (path) => new MemberController(path),\n  "accounts": (path) => new AccountController(path),
   "terminal": (path) => new TerminalController(path),
   "private-posts": (path) => new PrivatePostController(path),
   "site-pages": (path) => new SitePageController(path),
@@ -93,7 +95,7 @@ export default {
 			if (pathname === "/") return new Response("Welcome to osu-denken web-api!", { status: 200 });
 
 			if (controller) {
-				controller.setServices(firebase, github, members, switchbot, privatePosts);
+				controller.setServices(firebase, github, members, switchbot, privatePosts, accounts);
 				controller.setRequest(request);
 				controller.setAuthorization(authorization);
 				controller.setEnv(env);
