@@ -57,15 +57,23 @@ export class CentralKansukeController extends IController {
             throw HttpError.createForbidden("Verify your email address before using Central Kansuke");
         let body: RequestBody;
         try {
-            body = await this.request!.json() as RequestBody;
+            const parsed: unknown = await this.request!.json();
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+                throw new Error("Request body must be an object");
+            body = parsed as RequestBody;
         } catch {
-            throw HttpError.createBadRequest("A valid JSON request body is required");
+            throw HttpError.createBadRequest("A valid JSON object request body is required");
         }
 
-        const message = String(body.message ?? "").trim();
+        if (typeof body.message !== "string")
+            throw HttpError.createBadRequest("message must be a string");
+        const message = body.message.trim();
         if (!message || message.length > 4000)
             throw HttpError.createBadRequest("message must contain between 1 and 4000 characters");
-        const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : null;
+        if (body.conversation_id != null &&
+            (typeof body.conversation_id !== "string" || body.conversation_id.length > 128))
+            throw HttpError.createBadRequest("conversation_id must be a string of at most 128 characters");
+        const conversationId = body.conversation_id ?? null;
         const email = String(auth.user.email ?? "").trim().toLowerCase();
         if (!email) throw HttpError.createUnauthorized("A verified email address is required");
 
