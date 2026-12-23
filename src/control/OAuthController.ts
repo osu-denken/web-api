@@ -59,8 +59,9 @@ export class OAuthController extends IController {
     }
 
     private async requireFirebaseUser() {
-        const user = await this.checkAuth();
-        if ((user as any).oauthClientId)
+        const auth = await this.resolveAuth();
+        const user = auth.user;
+        if (user.oauthClientId)
             throw HttpError.createForbidden("This operation requires a direct Firebase sign-in");
         if (!user.email || !user.emailVerified)
             throw HttpError.createForbidden("A verified email address is required");
@@ -189,7 +190,15 @@ export class OAuthController extends IController {
                 throw HttpError.createBadRequest("Unsupported grant_type");
         }
 
-        return createJsonResponse(result, 200, { "Cache-Control": "no-store", "Pragma": "no-cache" });
+        return new Response(JSON.stringify(result), {
+            status: 200,
+            headers: {
+                "Content-Type": "application/json",
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+                "Access-Control-Allow-Origin": "*"
+            }
+        });
     }
 
     private async revoke() {
