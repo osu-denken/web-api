@@ -46,7 +46,11 @@ export class CentralKansukeController extends IController {
         const expected = String(this.env?.CENTRAL_KANSUKE_AGENT_TOKEN ?? "");
         if (!expected) throw HttpError.createInternalServerError("Central Kansuke agent is not configured");
         const supplied = this.request?.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-        if (!supplied || supplied.length !== expected.length || supplied !== expected)
+        let difference = supplied.length ^ expected.length;
+        const length = Math.max(supplied.length, expected.length);
+        for (let i = 0; i < length; i++)
+            difference |= (supplied.charCodeAt(i) || 0) ^ (expected.charCodeAt(i) || 0);
+        if (!supplied || difference !== 0)
             throw HttpError.createUnauthorized("Invalid central Kansuke agent credential");
     }
 
