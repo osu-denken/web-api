@@ -199,6 +199,10 @@ export class UserController extends IController {
         const { credential } = await this.request.json() as { credential?: string };
         if (!credential) throw new HttpError(400, "BAD_REQUEST", "credential is required");
 
+        const claimEmail = this.peekEmail(credential);
+        if (!claimEmail || !claimEmail.endsWith(this.env.ALLOWED_EMAIL_DOMAIN))
+            throw HttpError.createForbidden(`Email must be from ${this.env.ALLOWED_EMAIL_DOMAIN} domain`);
+
         // 署名検証前でも、明らかにドメイン外なら Firebase アカウントを作らせずに弾く
         const requestUri = this.request.headers.get("Origin") ?? "https://" + this.env.SITE_DOMAIN;
         const data: any = await this.firebase.signInWithIdp(credential, "google.com", requestUri);
@@ -246,10 +250,6 @@ export class UserController extends IController {
 
         const { credential } = await this.request.json() as { credential?: string };
         if (!credential) throw new HttpError(400, "BAD_REQUEST", "credential is required");
-
-        const claimEmail = this.peekEmail(credential);
-        if (!claimEmail || !claimEmail.endsWith(this.env.ALLOWED_EMAIL_DOMAIN))
-            throw HttpError.createForbidden(`Email must be from ${this.env.ALLOWED_EMAIL_DOMAIN} domain`);
 
         const requestUri = this.request.headers.get("Origin") ?? "https://" + this.env.SITE_DOMAIN;
         // idToken を渡すことで、新規サインインではなく現在のアカウントへの連携になる
