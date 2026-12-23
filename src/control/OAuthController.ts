@@ -318,16 +318,32 @@ export class OAuthController extends IController {
         return createJsonResponse({ success: true, ...result });
     }
 
+    private async requireKansukeConsentIdentity() {
+        const auth = await this.resolveAuth();
+        const user = auth.user;
+        if (user.oauthClientId)
+            throw HttpError.createForbidden("A direct web-api sign-in is required to approve Kansuke");
+        if (!user.email || !user.emailVerified)
+            throw HttpError.createForbidden("A verified web-api email address is required to approve Kansuke");
+        return {
+            firebaseUid: user.localId,
+            email: user.email,
+            studentId: auth.member.studentId
+        };
+    }
+
     private async kansukeConsentDetails() {
         if (this.request?.method !== "GET") throw HttpError.createMethodNotAllowed("GET only");
+        const identity = await this.requireKansukeConsentIdentity();
         const requestId = this.url?.searchParams.get("request_id") ?? "";
         if (!requestId) throw HttpError.createBadRequest("request_id is required");
-        const result = await this.oauth.getKansukeConsentRequest(requestId);
+        const result = await this.oauth.getKansukeConsentRequest(requestId, identity);
         return createJsonResponse({ success: true, ...result });
     }
 
     private async kansukeConsentDecision() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        const identity = await this.requireKansukeConsentIdentity();
         const expectedOrigin = this.env?.SITE_ORIGIN || `https://${this.env?.SITE_DOMAIN || "osu-denken.net"}`;
         const origin = this.request?.headers.get("Origin") ?? "";
         try {
@@ -340,7 +356,7 @@ export class OAuthController extends IController {
         const body = await this.readJson<{ request_id?: string; approved?: boolean }>();
         if (!body.request_id || typeof body.approved !== "boolean")
             throw HttpError.createBadRequest("request_id and approved are required");
-        const result = await this.oauth.decideKansukeConsentRequest(body.request_id, body.approved);
+        const result = await this.oauth.decideKansukeConsentRequest(body.request_id, body.approved, identity);
         return createJsonResponse({ success: true, ...result });
     }
 
@@ -360,26 +376,17 @@ export class OAuthController extends IController {
             throw HttpError.createBadRequest("client_id and client_secret are required");
 
         let result;
-        if (body.grant_type === "authorization_code") {
-            if (!body.code || !body.redirect_uri || !body.code_verifier)
-                throw HttpError.createBadRequest("code, redirect_uri and code_verifier are required");
-            result = await this.oauth.exchangeKansukeAuthorizationCode({
-                clientId: body.client_id,
-                clientSecret: body.client_secret,
-                code: body.code,
-                redirectUri: body.redirect_uri,
-                codeVerifier: body.code_verifier
-            });
-        } else {
-            if (!body.email && !body.student_id)
-                throw HttpError.createBadRequest("email or student_id is required");
-            result = await this.oauth.issueKansukeToken({
-                clientId: body.client_id,
-                clientSecret: body.client_secret,
-                email: body.email ?? "",
-                studentId: body.student_id
-            });
-        }
+        if (body.grant_type !== "authorization_code")
+            throw HttpError.createBadRequest("Kansuke token endpoint only supports authorization_code");
+        if (!body.code || !body.redirect_uri || !body.code_verifier)
+            throw HttpError.createBadRequest("code, redirect_uri and code_verifier are required");
+        result = await this.oauth.exchangeKansukeAuthorizationCode({
+            clientId: body.client_id,
+            clientSecret: body.client_secret,
+            code: body.code,
+            redirectUri: body.redirect_uri,
+            codeVerifier: body.code_verifier
+        });
         return new Response(JSON.stringify(result), {
             status: 200,
             headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Pragma": "no-cache" }
