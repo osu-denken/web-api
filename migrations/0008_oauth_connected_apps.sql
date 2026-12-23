@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS oauth_authorization_codes (
 
 CREATE TABLE IF NOT EXISTS oauth_access_tokens (
     token_hash  TEXT PRIMARY KEY,
+    family_id   TEXT NOT NULL,
     client_id   TEXT NOT NULL,
     firebase_uid TEXT NOT NULL,
     email       TEXT NOT NULL COLLATE NOCASE,
