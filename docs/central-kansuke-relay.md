@@ -20,7 +20,7 @@ Central Kansuke はローカルで動作し、外部から受信接続を受け�
 
 `GET /v1/central-kansuke/requests/:request_id`
 
-Only the account that created the request can read its status and result. Status values are `queued`, `processing`, `completed`, `failed`, and `expired`. Requests expire after 10 minutes.
+Only the account that created the request can read its status and result. Status values are `queued`, `processing`, `completed`, `failed`, and `expired`. Queued requests expire after 10 minutes; once claimed by the local agent, processing is allowed to finish.
 
 ## Local agent API
 
