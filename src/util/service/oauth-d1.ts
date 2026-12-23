@@ -366,7 +366,7 @@ export class OAuthService {
      */
     private async resolveKansukeMember(email: string, studentId?: string) {
         const normalizedEmail = email.trim().toLowerCase();
-        if (!normalizedEmail || !/^[^\\s@]+@ge\\.osaka-sandai\\.ac\\.jp$/.test(normalizedEmail))
+        if (!normalizedEmail || !/^[^\s@]+@ge\.osaka-sandai\.ac\.jp$/.test(normalizedEmail))
             throw HttpError.createForbidden("A verified university email address is required");
         const row = await this.db.prepare(
             "SELECT id, student_id, email, local_id, status FROM members WHERE lower(email) = ?"
