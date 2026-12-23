@@ -65,6 +65,13 @@ export class AccountRepository {
         return row ? toAccount(row) : null;
     }
 
+    public async findByEmail(email: string): Promise<Account | null> {
+        const row = await this.db.prepare(
+            "SELECT * FROM accounts WHERE email = ? COLLATE NOCASE"
+        ).bind(email.trim().toLowerCase()).first<AccountRow>();
+        return row ? toAccount(row) : null;
+    }
+
     public async list(): Promise<Account[]> {
         const { results } = await this.db.prepare(
             "SELECT * FROM accounts ORDER BY created_at DESC, id DESC"
