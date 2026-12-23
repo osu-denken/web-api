@@ -107,7 +107,12 @@ export class OAuthController extends IController {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         await this.requireFirebaseUser();
         const auth = await this.checkAuthAndPermission(Permission.MemberManage);
-        const body = await this.readJson<{ name?: string; description?: string; redirectUris?: string[]; serverOnly?: boolean }>();
+        const body = await this.readJson<{
+            name?: string;
+            description?: string;
+            redirectUris?: string[];
+            serverOnly?: boolean;
+        }>();
         const name = body.name?.trim();
         const description = body.description?.trim() ?? "";
         const serverOnly = body.serverOnly === true;
@@ -118,7 +123,9 @@ export class OAuthController extends IController {
             redirectUris.some(uri => typeof uri !== "string" || uri.length > 500 || !validateRedirectUri(uri)) ||
             new Set(redirectUris).size !== redirectUris.length ||
             redirectUris.length < 1)
-            throw HttpError.createBadRequest("OAuth apps require 1 to 10 valid redirectUris, including server-only apps");
+            throw HttpError.createBadRequest(
+                "OAuth apps require 1 to 10 valid redirectUris, including server-only apps"
+            );
 
         const credentials = await this.oauth.createApp({
             name, description, redirectUris, createdBy: auth.user.localId, serverOnly
@@ -289,7 +296,9 @@ export class OAuthController extends IController {
         if (!body.client_id || !body.client_secret || (!body.email && !body.student_id) ||
             !body.redirect_uri || !body.state || !body.code_challenge ||
             body.code_challenge_method !== "S256")
-            throw HttpError.createBadRequest("client credentials, user identity, redirect_uri, state and S256 PKCE are required");
+            throw HttpError.createBadRequest(
+                "client credentials, user identity, redirect_uri, state and S256 PKCE are required"
+            );
         const consentBaseUrl = this.env?.SITE_ORIGIN || `https://${this.env?.SITE_DOMAIN || "osu-denken.net"}`;
         const result = await this.oauth.createKansukeConsentRequest({
             clientId: body.client_id,
