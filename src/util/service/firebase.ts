@@ -9,6 +9,8 @@ export interface FirebaseUser {
     emailVerified?: boolean;
     createdAt?: string;
     lastLoginAt?: string;
+    oauthScopes?: string[];
+    oauthClientId?: string;
 }
 
 /**
