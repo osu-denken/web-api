@@ -97,9 +97,10 @@ export class CentralKansukeController extends IController {
             "SELECT id, status, result, created_at, updated_at, expires_at FROM central_kansuke_requests WHERE id = ? AND requester_uid = ?"
         ).bind(id, auth.user.localId).first<any>();
         if (!row) throw HttpError.createNotFound("Request not found");
-        if ((row.status === "queued" || row.status === "processing") && Date.parse(row.expires_at) <= Date.now()) {
+        // キュー待ちだけ期限切れにする。処理開始後はAIの応答が遅くても結果を受け取れるようにする。
+        if (row.status === "queued" && Date.parse(row.expires_at) <= Date.now()) {
             await this.db.prepare(
-                "UPDATE central_kansuke_requests SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('queued', 'processing')"
+                "UPDATE central_kansuke_requests SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'queued'"
             ).bind(new Date().toISOString(), id).run();
             row.status = "expired";
         }
