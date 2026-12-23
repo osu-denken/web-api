@@ -406,6 +406,8 @@ export class OAuthService {
         if (studentId && row.student_id.toLowerCase() !== studentId.trim().toLowerCase())
             throw HttpError.createForbidden("Student ID and email do not match the same member");
         return {
+            // Firebase UIDが既に紐づいていればそれを再利用し、未連携ならOAuth専用IDを使う。
+            // OAuth専用IDをmembers.local_idへ書き戻してはいけない。
             localId: row.local_id || `kansuke-member:${row.id}`,
             email: row.email.toLowerCase(),
             studentId: row.student_id
