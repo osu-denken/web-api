@@ -400,6 +400,8 @@ export class OAuthService {
                 .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
             this.db.prepare("UPDATE oauth_authorization_codes SET consumed_at = ? WHERE client_id = ? AND consumed_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
                 .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+            this.db.prepare("UPDATE oauth_consent_requests SET consumed_at = ? WHERE client_id = ? AND consumed_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
+                .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
             this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
                 .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
             this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
@@ -412,6 +414,8 @@ export class OAuthService {
         await this.db.batch([
             this.db.prepare("UPDATE oauth_apps SET status = 'disabled' WHERE client_id = ?").bind(clientId),
             this.db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL").bind(now, clientId),
+            this.db.prepare("UPDATE oauth_authorization_codes SET consumed_at = ? WHERE client_id = ? AND consumed_at IS NULL").bind(now, clientId),
+            this.db.prepare("UPDATE oauth_consent_requests SET consumed_at = ? WHERE client_id = ? AND consumed_at IS NULL").bind(now, clientId),
             this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL").bind(now, clientId),
             this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL").bind(now, clientId)
         ]);
@@ -443,7 +447,7 @@ export class OAuthService {
             "SELECT id, student_id, email, local_id, status FROM members WHERE lower(email) = ?"
         ).bind(normalizedEmail).first<{ id: number; student_id: string; email: string; local_id: string | null; status: string }>() : null;
         const byStudentId = normalizedStudentId ? await this.db.prepare(
-            "SELECT id, student_id, email, local_id, status FROM members WHERE upper(replace(student_id, 's', '')) = ?"
+            "SELECT id, student_id, email, local_id, status FROM members WHERE upper(ltrim(student_id, 'sS')) = ?"
         ).bind(normalizedStudentId).first<{ id: number; student_id: string; email: string; local_id: string | null; status: string }>() : null;
 
         if (byEmail && byStudentId && byEmail.id !== byStudentId.id)
