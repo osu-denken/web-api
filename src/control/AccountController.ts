@@ -75,9 +75,9 @@ export class AccountController extends IController {
         const name = body.name?.trim();
         const permBits = body.permBits ?? 0;
 
-        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
             throw HttpError.createBadRequest("A valid email address is required");
-        if (!name) throw HttpError.createBadRequest("name is required");
+        if (!name || name.length > 100) throw HttpError.createBadRequest("name is required and must be 100 characters or fewer");
         if (!Number.isInteger(permBits) || (permBits & ~ASSIGNABLE_PERMISSIONS) !== 0)
             throw HttpError.createBadRequest("Unknown or non-assignable permission bits");
 
@@ -138,7 +138,7 @@ export class AccountController extends IController {
 
         const patch: { name?: string; permBits?: number; status?: "active" | "disabled" } = {};
         if (body.name !== undefined) {
-            if (!body.name.trim()) throw HttpError.createBadRequest("name must not be empty");
+            if (!body.name.trim() || body.name.trim().length > 100) throw HttpError.createBadRequest("name must be 1 to 100 characters");
             patch.name = body.name.trim();
         }
         if (body.permBits !== undefined) patch.permBits = body.permBits;
