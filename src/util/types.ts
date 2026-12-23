@@ -43,6 +43,9 @@ export interface Env {
 	CACHE: KVNamespace;
 	USER_CUSTOM: KVNamespace;
 
+	// Agent bridge secret (Cloudflare Worker secret; never put in vars or source control)
+	CENTRAL_KANSUKE_AGENT_TOKEN?: string;
+
 	// D1
 	DB: D1Database;
 }
