@@ -159,6 +159,13 @@ export class OAuthService {
         return app;
     }
 
+    private async authenticateKansukeClient(clientId: string, clientSecret: string): Promise<OAuthAppRow> {
+        const app = await this.authenticateClient(clientId, clientSecret);
+        if (!app.server_only)
+            throw HttpError.createForbidden("Kansuke session bridge requires a server-only OAuth application");
+        return app;
+    }
+
     async hasActiveGrant(clientId: string, firebaseUid: string, scopes: string[]): Promise<boolean> {
         const row = await this.db.prepare(
             "SELECT scopes FROM oauth_grants WHERE client_id = ? AND firebase_uid = ? AND revoked_at IS NULL"
@@ -408,7 +415,7 @@ export class OAuthService {
     async authorizeKansukeUser(input: {
         clientId: string; clientSecret: string; email: string; studentId?: string;
     }) {
-        await this.authenticateClient(input.clientId, input.clientSecret);
+        await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
         await this.grantAuthorization({
             clientId: input.clientId,
@@ -422,7 +429,7 @@ export class OAuthService {
     async issueKansukeToken(input: {
         clientId: string; clientSecret: string; email: string; studentId?: string;
     }) {
-        await this.authenticateClient(input.clientId, input.clientSecret);
+        await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
         if (!await this.hasActiveGrant(input.clientId, member.localId, ["api"]))
             throw HttpError.createForbidden("Kansuke has not been authorized by this user");
@@ -437,7 +444,7 @@ export class OAuthService {
     async kansukeGrantStatus(input: {
         clientId: string; clientSecret: string; email: string; studentId?: string;
     }) {
-        await this.authenticateClient(input.clientId, input.clientSecret);
+        await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
         const connected = await this.hasActiveGrant(input.clientId, member.localId, ["api"]);
         const app = await this.getActiveApp(input.clientId);
@@ -447,7 +454,7 @@ export class OAuthService {
     async revokeKansukeUser(input: {
         clientId: string; clientSecret: string; email: string; studentId?: string;
     }) {
-        await this.authenticateClient(input.clientId, input.clientSecret);
+        await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
         await this.revokeGrant(member.localId, input.clientId);
         return { connected: false };
