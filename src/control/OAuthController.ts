@@ -369,8 +369,6 @@ export class OAuthController extends IController {
             code?: string;
             redirect_uri?: string;
             code_verifier?: string;
-            email?: string;
-            student_id?: string;
         }>();
         if (!body.client_id || !body.client_secret)
             throw HttpError.createBadRequest("client_id and client_secret are required");
