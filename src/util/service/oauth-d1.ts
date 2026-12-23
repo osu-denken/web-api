@@ -246,16 +246,22 @@ export class OAuthService {
         return code;
     }
 
-    private async userIdentity(firebaseUid: string, email: string) {
-        const byUid = await this.db.prepare(
-            "SELECT student_id FROM members WHERE local_id = ? LIMIT 1"
-        ).bind(firebaseUid).first<{ student_id: string }>();
-        const member = byUid ?? await this.db.prepare(
+    private async userIdentity(clientId: string, firebaseUid: string, email: string) {
+        // OAuth grant is the authoritative identity binding for this client.
+        // Looking up members by local_id first can return a stale/different
+        // member when a Firebase UID was previously linked to another record.
+        const grant = await this.db.prepare(
+            "SELECT student_id FROM oauth_grants WHERE client_id = ? AND firebase_uid = ? AND revoked_at IS NULL LIMIT 1"
+        ).bind(clientId, firebaseUid).first<{ student_id: string }>();
+        // Legacy grants may not have a student ID. In that case only use an
+        // exact email match; never infer identity from a potentially stale UID.
+        const member = grant?.student_id ? null : await this.db.prepare(
             "SELECT student_id FROM members WHERE lower(email) = ? LIMIT 1"
         ).bind(email.toLowerCase()).first<{ student_id: string }>();
+        const studentId = grant?.student_id || member?.student_id;
         return {
             email: email.toLowerCase(),
-            ...(member?.student_id ? { studentId: member.student_id } : {})
+            ...(studentId ? { studentId } : {})
         };
     }
 
@@ -275,7 +281,7 @@ export class OAuthService {
             token_type: "Bearer",
             expires_in: ACCESS_TOKEN_TTL_SECONDS,
             scope: input.scopes.join(" "),
-            user: await this.userIdentity(input.firebaseUid, input.email)
+            user: await this.userIdentity(input.clientId, input.firebaseUid, input.email)
         };
     }
 
@@ -308,7 +314,7 @@ export class OAuthService {
             expires_in: ACCESS_TOKEN_TTL_SECONDS,
             refresh_token: refreshToken,
             scope: input.scopes.join(" "),
-            user: await this.userIdentity(input.firebaseUid, input.email)
+            user: await this.userIdentity(input.clientId, input.firebaseUid, input.email)
         };
     }
 
