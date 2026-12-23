@@ -5,6 +5,8 @@ import { logInfo, timingSafeEqual } from "../utils";
 import { FirebaseService } from "./firebase";
 import { RateLimiter } from "./rate-limit";
 import { TurnstileService } from "./turnstile";
+import { AccountRepository } from "./accounts-d1";
+import { sha256 } from "../utils";
 
 /** 登録リクエストの本文 */
 export interface RegisterBody {
@@ -15,7 +17,7 @@ export interface RegisterBody {
 }
 
 /** 登録経路。招待は部員が門番、自己登録は Turnstile とメール確認が門番 */
-type RegisterMode = "master" | "invite" | "self";
+type RegisterMode = "master" | "invite" | "account-invite" | "self";
 
 /**
  * 新規ユーザー登録。合言葉・招待コード・自己登録の3経路を扱い、
@@ -25,11 +27,13 @@ export class RegistrationService {
     private env: Env;
     private request: Request;
     private firebase: FirebaseService;
+    private db: D1Database;
 
-    public constructor(env: Env, request: Request, firebase: FirebaseService) {
+    public constructor(env: Env, request: Request, firebase: FirebaseService, db: D1Database) {
         this.env = env;
         this.request = request;
         this.firebase = firebase;
+        this.db = db;
     }
 
     /**
@@ -37,12 +41,13 @@ export class RegistrationService {
      * 空の合言葉・空のシークレットをマスター一致と誤認しないよう、両方が非空であることを要る
      * @param passphrase 入力された合言葉または招待コード
      */
-    private async classify(passphrase?: string): Promise<RegisterMode> {
+    private async classify(passphrase?: string, isAccountInvite = false): Promise<RegisterMode> {
         const isMaster = Boolean(passphrase) && Boolean(this.env.REGISTER_PASSPHRASE)
             && timingSafeEqual(passphrase!, this.env.REGISTER_PASSPHRASE);
         if (isMaster) return "master";
 
         if (passphrase && await this.env.INVITE_CODE.get(passphrase)) return "invite";
+        if (passphrase && isAccountInvite) return "account-invite";
 
         // 合言葉を出したのに一致しなかった場合は、無言で自己登録に落とさず弾く
         if (passphrase) throw new HttpError(403, "FORBIDDEN", "Invalid passphrase or invite code");
@@ -56,7 +61,7 @@ export class RegistrationService {
      * @param mode 登録経路
      */
     private isModeEnabled(mode: RegisterMode): boolean {
-        if (mode === "invite") return true;
+        if (mode === "invite" || mode === "account-invite") return true;
         if (mode === "self") return this.env.ALLOW_SELF_REGISTRATION === "true";
         if (mode === "master") return this.env.ALLOW_PASSPHRASE_REGISTRATION === "true";
         return false;
@@ -69,7 +74,9 @@ export class RegistrationService {
     public async register(body: RegisterBody): Promise<any> {
         await new RateLimiter(this.env).consume(this.request, "registerIp");
 
-        const mode = await this.classify(body.passphrase);
+        const tokenHash = body.passphrase ? await sha256(body.passphrase) : null;
+        const accountInvite = tokenHash ? await new AccountRepository(this.db).findInvite(tokenHash) : null;
+        const mode = await this.classify(body.passphrase, Boolean(accountInvite));
 
         // 無効化された経路 (既定では self と master) は、コードは残しつつ config で塞ぐ
         if (!this.isModeEnabled(mode))
@@ -98,7 +105,7 @@ export class RegistrationService {
         if (mode === "invite")
             await this.env.INVITE_CODE.delete(body.passphrase!);
 
-        const via = mode === "master" ? "REGISTER_PASSPHRASE" : mode === "invite" ? body.passphrase : "self-register";
+        const via = mode === "master" ? "REGISTER_PASSPHRASE" : mode === "invite" ? body.passphrase : mode === "account-invite" ? "account-invite" : "self-register";
         await logInfo(this.request, this.env, "register", `Register user "${email}" with code: ${via}`);
 
         return data;
