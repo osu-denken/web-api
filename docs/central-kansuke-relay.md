@@ -31,13 +31,13 @@ Central Kansuke はローカルで動作し、外部から受信接続を受け�
 
 `GET /v1/central-kansuke/requests/:request_id`
 
-Only the account that created the request can read its status and result. Status values are `queued`, `processing`, `completed`, `failed`, and `expired`. Queued requests expire after 10 minutes; once claimed by the local agent, processing is allowed to finish.
+Only the account that created the request can read its status and result. Status values are `queued`, `processing`, `completed`, `failed`, and `expired`. Queued requests expire after 10 minutes. Processing jobs are not subject to that queue expiry; if a job remains unupdated for 45 minutes, the agent may claim it again to recover from a crashed worker.
 
 ## Local agent API
 
 These endpoints are reserved for the Central Kansuke agent and require `Authorization: Bearer <CENTRAL_KANSUKE_AGENT_TOKEN>`.
 
-- `GET /v1/central-kansuke/agent/poll`: atomically claims one queued job.
+- `GET /v1/central-kansuke/agent/poll`: atomically claims one queued job or reclaims a processing job whose lease is older than 45 minutes.
 - `POST /v1/central-kansuke/agent/complete/:request_id`: returns a completed or failed result.
 
 ## Security
