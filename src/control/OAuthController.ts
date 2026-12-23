@@ -88,6 +88,7 @@ export class OAuthController extends IController {
     /** OAuthクライアントの登録。Client Secretは作成時に一度だけ返す。 */
     private async createApp() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        await this.requireFirebaseUser();
         const auth = await this.checkAuthAndPermission(Permission.MemberManage);
         const body = await this.readJson<{ name?: string; description?: string; redirectUris?: string[] }>();
         const name = body.name?.trim();
@@ -112,12 +113,14 @@ export class OAuthController extends IController {
 
     private async listApps() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        await this.requireFirebaseUser();
         await this.checkAuthAndPermission(Permission.MemberManage);
         return createJsonResponse({ success: true, apps: await this.oauth.listApps() });
     }
 
     private async disableApp() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        await this.requireFirebaseUser();
         await this.checkAuthAndPermission(Permission.MemberManage);
         const { clientId } = await this.readJson<{ clientId?: string }>();
         if (!clientId) throw HttpError.createBadRequest("clientId is required");
