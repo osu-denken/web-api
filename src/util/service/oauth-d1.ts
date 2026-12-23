@@ -21,6 +21,7 @@ interface OAuthAppRow {
     redirect_uris: string;
     allowed_scopes: string;
     status: "active" | "disabled";
+    server_only: number;
 }
 
 interface AuthorizationCodeRow {
@@ -110,11 +111,12 @@ export class OAuthService {
         description: string;
         redirectUris: string[];
         createdBy: string;
+        serverOnly?: boolean;
     }) {
         const clientId = randomToken("wapi_app_");
         const clientSecret = randomToken("wapi_secret_");
         await this.db.prepare(
-            "INSERT INTO oauth_apps (client_id, client_secret_hash, name, description, redirect_uris, allowed_scopes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO oauth_apps (client_id, client_secret_hash, name, description, redirect_uris, allowed_scopes, created_by, server_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         ).bind(
             clientId,
             await sha256(clientSecret),
@@ -122,14 +124,15 @@ export class OAuthService {
             input.description,
             JSON.stringify(input.redirectUris),
             JSON.stringify(["api"]),
-            input.createdBy
+            input.createdBy,
+            input.serverOnly ? 1 : 0
         ).run();
         return { clientId, clientSecret };
     }
 
     async listApps() {
         const { results } = await this.db.prepare(
-            "SELECT client_id, name, description, redirect_uris, allowed_scopes, status, created_at FROM oauth_apps ORDER BY created_at DESC"
+            "SELECT client_id, name, description, redirect_uris, allowed_scopes, status, server_only, created_at FROM oauth_apps ORDER BY created_at DESC"
         ).all<any>();
         return results.map(row => ({
             clientId: row.client_id,
@@ -138,6 +141,7 @@ export class OAuthService {
             redirectUris: safeJsonArray(row.redirect_uris),
             allowedScopes: safeJsonArray(row.allowed_scopes),
             status: row.status,
+            serverOnly: Boolean(row.server_only),
             createdAt: row.created_at
         }));
     }
@@ -452,6 +456,7 @@ export class OAuthService {
     async appForAuthorization(clientId: string, redirectUri: string, requestedScopes: string[]) {
         const app = await this.getActiveApp(clientId);
         if (!app) throw HttpError.createBadRequest("Unknown or disabled OAuth application");
+        if (app.server_only) throw HttpError.createBadRequest("This OAuth application is server-only");
         if (!safeJsonArray(app.redirect_uris).includes(redirectUri))
             throw HttpError.createBadRequest("redirect_uri is not registered for this application");
         const allowed = safeJsonArray(app.allowed_scopes);
