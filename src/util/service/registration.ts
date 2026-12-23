@@ -1,12 +1,11 @@
 import { HttpError } from "../HttpError";
 import { normalizeStudentEmail } from "../member";
 import { Env } from "../types";
-import { logInfo, timingSafeEqual } from "../utils";
+import { logInfo, timingSafeEqual, sha256 } from "../utils";
 import { FirebaseService } from "./firebase";
 import { RateLimiter } from "./rate-limit";
 import { TurnstileService } from "./turnstile";
 import { AccountRepository } from "./accounts-d1";
-import { sha256 } from "../utils";
 
 /** 登録リクエストの本文 */
 export interface RegisterBody {
@@ -90,11 +89,26 @@ export class RegistrationService {
         if (!body.email || !body.password)
             throw new HttpError(400, "BAD_REQUEST", "email and password are required");
 
-        const email = normalizeStudentEmail(body.email, this.env.ALLOWED_EMAIL_DOMAIN);
+        const email = mode === "account-invite"
+            ? body.email.trim().toLowerCase()
+            : normalizeStudentEmail(body.email, this.env.ALLOWED_EMAIL_DOMAIN);
+        if (mode === "account-invite") {
+            if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))
+                throw new HttpError(400, "BAD_REQUEST", "A valid email address is required");
+            if (!accountInvite || accountInvite.email.toLowerCase() !== email)
+                throw new HttpError(403, "FORBIDDEN", "Invitation email does not match");
+        }
         await new RateLimiter(this.env).consume(this.request, "register", email);
 
         const data: any = await this.firebase.registerUser(email, body.password);
+        if (!data?.idToken || !data?.localId) return data;
         data.success = true;
+
+        if (mode === "account-invite" && tokenHash) {
+            await new AccountRepository(this.db).acceptInvite(tokenHash, data.localId, email);
+            await this.firebase.sendVerifyEmail(data.idToken);
+            data.verificationRequired = true;
+        }
 
         // 自己登録は本人確認が済んでいないので、確認メールを送って verified を待つ
         if (mode === "self" && data.idToken) {
