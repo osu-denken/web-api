@@ -93,7 +93,7 @@ export class RegistrationService {
             ? body.email.trim().toLowerCase()
             : normalizeStudentEmail(body.email, this.env.ALLOWED_EMAIL_DOMAIN);
         if (mode === "account-invite") {
-            if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
                 throw new HttpError(400, "BAD_REQUEST", "A valid email address is required");
             if (!accountInvite || accountInvite.email.toLowerCase() !== email)
                 throw new HttpError(403, "FORBIDDEN", "Invitation email does not match");
