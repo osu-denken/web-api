@@ -20,7 +20,7 @@ export class OAuthController extends IController {
     }
 
     public constructor(path: string[]) {
-        super(path);
+        super(path[0] === "v1" ? path.slice(1) : path);
     }
 
     private get oauth(): OAuthService {
