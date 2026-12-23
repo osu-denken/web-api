@@ -26,11 +26,12 @@ Content-Type: application/json
 {
   "name": "Kansuke",
   "description": "AI assistant",
-  "redirectUris": ["https://kansuke.example.jp/api/v1/auth/web-api/callback"]
+  "serverOnly": true,
+  "redirectUris": []
 }
 ```
 
-The response contains `clientId` and `clientSecret`. The secret is returned only once. Store it as a server-side secret in the client application. Redirect URIs must match exactly; HTTPS is required except for localhost development.
+The response contains `clientId` and `clientSecret`. The secret is returned only once. Store it as a server-side secret in the client application. For a server-session bridge such as Kansuke, set `serverOnly: true` and `redirectUris: []`; this client cannot use the browser redirect authorization flow. Browser-based OAuth clients must leave `serverOnly` false and register exact-match redirect URIs (HTTPS, except localhost development).
 
 Other administrator endpoints:
 
