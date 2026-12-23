@@ -127,3 +127,21 @@ Content-Type: application/json
 ## Discovery
 
 `GET /v1/oauth/.well-known` returns the supported endpoints and OAuth capabilities.
+
+
+## Kansuke server-session bridge
+
+Kansuke keeps its existing Google OpenID Connect login and `kansuke_session` cookie. It does not ask the browser to send a student ID or email to web-api, and it does not require Firebase Authentication in Kansuke.
+
+The registered confidential Kansuke backend uses its client credentials over HTTPS to call these server-to-server endpoints:
+
+- `POST /v1/oauth/kansuke/authorize` — after the signed-in user explicitly presses the consent button in Kansuke, send `client_id`, `client_secret`, and the email read from Kansuke's authenticated server session. The email must exactly match an active web-api member. This creates the user's grant.
+- `POST /v1/oauth/kansuke/status` — returns whether the current session's member has an active grant.
+- `POST /v1/oauth/kansuke/token` — issues a user-bound bearer token only when an active grant exists.
+- `POST /v1/oauth/kansuke/revoke` — revokes that member's grant and all of its active tokens.
+
+These endpoints are intended only for the registered confidential server application. Never call them from browser JavaScript, never expose the client secret, and never accept an email/student ID from the browser as the identity. Kansuke must derive the email from its validated `kansuke_session` after Google OIDC has verified the university email.
+
+The bridge matches a verified `@ge.osaka-sandai.ac.jp` email against an active `members` row. An optional `student_id` can be sent as a second consistency check. The resulting OAuth token uses the matched member's existing web-api permission resolution; the application does not receive elevated permissions.
+
+This is a first-party trusted-client bridge rather than a browser-based OAuth redirect flow: the user's consent is collected in Kansuke, whose server session is the identity authority. Client credentials must therefore remain exclusively on the Kansuke server.
