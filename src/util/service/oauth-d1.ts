@@ -35,6 +35,14 @@ interface AuthorizationCodeRow {
     consumed_at: string | null;
 }
 
+interface KansukeMemberRow {
+    id: number;
+    student_id: string;
+    email: string;
+    local_id: string | null;
+    status: string;
+}
+
 interface OAuthConsentRequestRow {
     request_hash: string;
     client_id: string;
@@ -453,10 +461,10 @@ export class OAuthService {
 
         const byEmail = validEmail ? await this.db.prepare(
             "SELECT id, student_id, email, local_id, status FROM members WHERE lower(email) = ?"
-        ).bind(normalizedEmail).first<{ id: number; student_id: string; email: string; local_id: string | null; status: string }>() : null;
+        ).bind(normalizedEmail).first<KansukeMemberRow>() : null;
         const byStudentId = normalizedStudentId ? await this.db.prepare(
             "SELECT id, student_id, email, local_id, status FROM members WHERE upper(ltrim(student_id, 'sS')) = ?"
-        ).bind(normalizedStudentId).first<{ id: number; student_id: string; email: string; local_id: string | null; status: string }>() : null;
+        ).bind(normalizedStudentId).first<KansukeMemberRow>() : null;
 
         if (byEmail && byStudentId && byEmail.id !== byStudentId.id)
             throw HttpError.createForbidden("Email and student ID identify different members");
@@ -512,7 +520,9 @@ export class OAuthService {
 
         const scopes = ["api"];
         const existingGrant = await this.db.prepare(
-            "SELECT firebase_uid, scopes FROM oauth_grants WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1"
+            `SELECT firebase_uid, scopes FROM oauth_grants
+             WHERE client_id = ? AND revoked_at IS NULL
+               AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1`
         ).bind(input.clientId, member.localId, member.email).first<{ firebase_uid: string; scopes: string }>();
         if (existingGrant && safeJsonArray(existingGrant.scopes).includes("api")) {
             const code = await this.issueAuthorizationCode({
@@ -531,7 +541,9 @@ export class OAuthService {
 
         const requestId = randomToken("wapi_consent_");
         await this.db.prepare(
-            "INSERT INTO oauth_consent_requests (request_hash, client_id, firebase_uid, email, student_id, redirect_uri, state, code_challenge, scopes, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            `INSERT INTO oauth_consent_requests
+             (request_hash, client_id, firebase_uid, email, student_id, redirect_uri, state, code_challenge, scopes, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).bind(
             await sha256(requestId), input.clientId, member.localId, member.email,
             member.studentId, input.redirectUri, input.state, input.codeChallenge,
@@ -574,7 +586,8 @@ export class OAuthService {
 
         const consumedAt = new Date().toISOString();
         const consumed = await this.db.prepare(
-            "UPDATE oauth_consent_requests SET consumed_at = ? WHERE request_hash = ? AND consumed_at IS NULL AND expires_at > ?"
+            `UPDATE oauth_consent_requests SET consumed_at = ?
+             WHERE request_hash = ? AND consumed_at IS NULL AND expires_at > ?`
         ).bind(consumedAt, row.request_hash, consumedAt).run();
         if (!consumed.meta.changes)
             throw HttpError.createBadRequest("Consent request has already been used");
@@ -620,7 +633,9 @@ export class OAuthService {
         await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
         const grant = await this.db.prepare(
-            "SELECT firebase_uid, scopes FROM oauth_grants WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1"
+            `SELECT firebase_uid, scopes FROM oauth_grants
+             WHERE client_id = ? AND revoked_at IS NULL
+               AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1`
         ).bind(input.clientId, member.localId, member.email).first<{ firebase_uid: string; scopes: string }>();
         const scopes = grant ? safeJsonArray(grant.scopes) : [];
         if (!grant || !scopes.includes("api"))
@@ -639,7 +654,9 @@ export class OAuthService {
         await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
         const grant = await this.db.prepare(
-            "SELECT 1 AS active FROM oauth_grants WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1"
+            `SELECT 1 AS active FROM oauth_grants
+             WHERE client_id = ? AND revoked_at IS NULL
+               AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1`
         ).bind(input.clientId, member.localId, member.email).first<{ active: number }>();
         const app = await this.getActiveApp(input.clientId);
         return { connected: !!grant, email: member.email, studentId: member.studentId, appName: app?.name ?? "" };
