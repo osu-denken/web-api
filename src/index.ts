@@ -22,6 +22,7 @@ import { GitHubController } from "./control/GitHubController";
 import { AccountRepository } from "./util/service/accounts-d1";
 import { AccountController } from "./control/AccountController";
 import { OAuthController } from "./control/OAuthController";
+import { CentralKansukeController } from "./control/CentralKansukeController";
 
 type ControllerFactory = (path: string[]) => IController;
 
@@ -46,6 +47,7 @@ const routes: Record<string, ControllerFactory> = {
   "v1/ping" : (path) => new PingController(path),
   "v1/user": (path) => new UserController(path),
   "v1/oauth": (path) => new OAuthController(path),
+  "v1/central-kansuke": (path) => new CentralKansukeController(path),
   "v1/blog": (path) => new BlogController(path),
   "v1/invite": (path) => new InviteController(path),
   "v1/image": (path) => new ImageController(path),
