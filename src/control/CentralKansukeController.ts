@@ -123,17 +123,24 @@ export class CentralKansukeController extends IController {
         this.requireAgent();
 
         const now = new Date().toISOString();
+        // エージェント停止で処理中のまま残った依頼は、45分後に再取得できるようにする。
+        // LLM の通常タイムアウト（5分）と複数ステップの処理に十分な猶予を設ける。
+        const staleBefore = new Date(Date.now() - 45 * 60 * 1000).toISOString();
         const job = await this.db.prepare(`
             UPDATE central_kansuke_requests
             SET status = 'processing', updated_at = ?
             WHERE id = (
                 SELECT id FROM central_kansuke_requests
-                WHERE expires_at > ? AND status = 'queued'
+                WHERE expires_at > ?
+                  AND (
+                    status = 'queued'
+                    OR (status = 'processing' AND updated_at < ?)
+                  )
                 ORDER BY created_at
                 LIMIT 1
             )
             RETURNING id, requester_email, message, conversation_id, expires_at
-        `).bind(now, now).first<any>();
+        `).bind(now, now, staleBefore).first<any>();
 
         return createJsonResponse({ job: job ?? null });
     }
