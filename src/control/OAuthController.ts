@@ -37,6 +37,8 @@ export class OAuthController extends IController {
                     case "create": return await this.createApp();
                     case "list": return await this.listApps();
                     case "disable": return await this.disableApp();
+                    case "grants": return await this.listAdminGrants();
+                    case "revoke-grant": return await this.revokeAdminGrant();
                 }
                 break;
             case "authorize": return await this.authorize();
@@ -142,6 +144,25 @@ export class OAuthController extends IController {
         await this.requireFirebaseUser();
         await this.checkAuthAndPermission(Permission.MemberManage);
         return createJsonResponse({ success: true, apps: await this.oauth.listApps() });
+    }
+
+    private async listAdminGrants() {
+        if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        await this.requireFirebaseUser();
+        await this.checkAuthAndPermission(Permission.MemberManage);
+        const body = await this.readJson<{ clientId?: string }>();
+        return createJsonResponse({ success: true, grants: await this.oauth.listAdminGrants(body.clientId) });
+    }
+
+    private async revokeAdminGrant() {
+        if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        await this.requireFirebaseUser();
+        await this.checkAuthAndPermission(Permission.MemberManage);
+        const body = await this.readJson<{ clientId?: string; firebaseUid?: string }>();
+        if (!body.clientId || !body.firebaseUid)
+            throw HttpError.createBadRequest("clientId and firebaseUid are required");
+        await this.oauth.revokeAdminGrant(body.clientId, body.firebaseUid);
+        return createJsonResponse({ success: true });
     }
 
     private async disableApp() {
