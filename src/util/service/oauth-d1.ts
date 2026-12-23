@@ -155,6 +155,15 @@ export class OAuthService {
         return app;
     }
 
+    async hasActiveGrant(clientId: string, firebaseUid: string, scopes: string[]): Promise<boolean> {
+        const row = await this.db.prepare(
+            "SELECT scopes FROM oauth_grants WHERE client_id = ? AND firebase_uid = ? AND revoked_at IS NULL"
+        ).bind(clientId, firebaseUid).first<{ scopes: string }>();
+        if (!row) return false;
+        const granted = safeJsonArray(row.scopes);
+        return scopes.every(scope => granted.includes(scope));
+    }
+
     async grantAuthorization(input: {
         clientId: string;
         firebaseUid: string;
