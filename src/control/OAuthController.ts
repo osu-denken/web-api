@@ -30,6 +30,7 @@ export class OAuthController extends IController {
 
     public async route() {
         switch (this.path[1]) {
+            case ".well-known": return await this.metadata();
             case "apps":
                 switch (this.path[2]) {
                     case "create": return await this.createApp();
@@ -48,6 +49,22 @@ export class OAuthController extends IController {
                 break;
         }
         throw HttpError.createNotFound("Endpoint not found");
+    }
+
+    private async metadata() {
+        if (this.request?.method !== "GET") throw HttpError.createMethodNotAllowed("GET only");
+        const issuer = this.url?.origin ?? "";
+        const base = `${issuer}/v1/oauth`;
+        return createJsonResponse({
+            issuer,
+            authorization_endpoint: `${base}/authorize`,
+            token_endpoint: `${base}/token`,
+            revocation_endpoint: `${base}/revoke`,
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            code_challenge_methods_supported: ["S256"],
+            token_endpoint_auth_methods_supported: ["client_secret_post"]
+        });
     }
 
     private async readJson<T>(): Promise<T> {
@@ -129,7 +146,8 @@ export class OAuthController extends IController {
 
         const requestedScopes = (body.scope ?? "api").split(/\s+/).filter(Boolean);
         const app = await this.oauth.appForAuthorization(clientId, redirectUri, requestedScopes);
-        if (body.approved !== true) {
+        const alreadyGranted = await this.oauth.hasActiveGrant(clientId, user.localId, app.scopes);
+        if (!alreadyGranted && body.approved !== true) {
             return createJsonResponse({
                 success: true,
                 consentRequired: true,
@@ -139,9 +157,11 @@ export class OAuthController extends IController {
             });
         }
 
-        await this.oauth.grantAuthorization({
-            clientId, firebaseUid: user.localId, email: user.email!, scopes: app.scopes
-        });
+        if (!alreadyGranted) {
+            await this.oauth.grantAuthorization({
+                clientId, firebaseUid: user.localId, email: user.email!, scopes: app.scopes
+            });
+        }
         const code = await this.oauth.issueAuthorizationCode({
             clientId, firebaseUid: user.localId, email: user.email!, redirectUri,
             scopes: app.scopes, codeChallenge: challenge
