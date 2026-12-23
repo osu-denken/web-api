@@ -526,3 +526,8 @@ Wrangler の設定 (`wrangler.jsonc`) で、以下の KV Namespace がバイン�
 ### D1 Database Bindings
 
 - **`DB`**: 部員名簿 (データベース名 `members`)
+
+
+## Kansuke integration
+
+Kansuke uses a server-only OAuth app with an explicit per-user consent screen. See [Kansuke OAuth consent setup](docs/kansuke-oauth-consent.md) for app registration, migrations, and the authorization flow.
