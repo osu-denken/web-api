@@ -199,7 +199,7 @@ export class OAuthController extends IController {
                 clientId,
                 firebaseUid: user.localId,
                 email: user.email!,
-                studentId: auth.member.studentId,
+                studentId: auth.member?.studentId ?? "",
                 scopes: app.scopes
             });
         }
