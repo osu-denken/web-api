@@ -35,6 +35,20 @@ interface AuthorizationCodeRow {
     consumed_at: string | null;
 }
 
+interface OAuthConsentRequestRow {
+    request_hash: string;
+    client_id: string;
+    firebase_uid: string;
+    email: string;
+    student_id: string;
+    redirect_uri: string;
+    state: string;
+    code_challenge: string;
+    scopes: string;
+    expires_at: string;
+    consumed_at: string | null;
+}
+
 interface RefreshTokenRow {
     token_hash: string;
     family_id: string;
@@ -206,6 +220,19 @@ export class OAuthService {
         return code;
     }
 
+    private async userIdentity(firebaseUid: string, email: string) {
+        const byUid = await this.db.prepare(
+            "SELECT student_id FROM members WHERE local_id = ? LIMIT 1"
+        ).bind(firebaseUid).first<{ student_id: string }>();
+        const member = byUid ?? await this.db.prepare(
+            "SELECT student_id FROM members WHERE lower(email) = ? LIMIT 1"
+        ).bind(email.toLowerCase()).first<{ student_id: string }>();
+        return {
+            email: email.toLowerCase(),
+            ...(member?.student_id ? { studentId: member.student_id } : {})
+        };
+    }
+
     private async issueAccessToken(input: {
         clientId: string; firebaseUid: string; email: string; scopes: string[];
     }) {
@@ -221,7 +248,8 @@ export class OAuthService {
             access_token: accessToken,
             token_type: "Bearer",
             expires_in: ACCESS_TOKEN_TTL_SECONDS,
-            scope: input.scopes.join(" ")
+            scope: input.scopes.join(" "),
+            user: await this.userIdentity(input.firebaseUid, input.email)
         };
     }
 
@@ -253,7 +281,8 @@ export class OAuthService {
             token_type: "Bearer",
             expires_in: ACCESS_TOKEN_TTL_SECONDS,
             refresh_token: refreshToken,
-            scope: input.scopes.join(" ")
+            scope: input.scopes.join(" "),
+            user: await this.userIdentity(input.firebaseUid, input.email)
         };
     }
 
@@ -271,9 +300,13 @@ export class OAuthService {
         ).bind(codeHash, input.clientId).first<AuthorizationCodeRow>();
         if (!code || code.consumed_at || Date.parse(code.expires_at) <= Date.now())
             throw HttpError.createBadRequest("Authorization code is invalid or expired");
+        const activeGrant = await this.db.prepare(
+            "SELECT 1 AS active FROM oauth_grants WHERE client_id = ? AND firebase_uid = ? AND revoked_at IS NULL"
+        ).bind(input.clientId, code.firebase_uid).first<{ active: number }>();
+        if (!activeGrant) throw HttpError.createUnauthorized("OAuth grant has been revoked");
         if (code.redirect_uri !== input.redirectUri || !safeJsonArray(app.redirect_uris).includes(input.redirectUri))
             throw HttpError.createBadRequest("redirect_uri does not match the authorization request");
-        if (!input.codeVerifier || input.codeVerifier.length < 43 || input.codeVerifier.length > 128)
+        if (!/^[A-Za-z0-9._~-]{43,128}$/.test(input.codeVerifier))
             throw HttpError.createBadRequest("Invalid PKCE code_verifier");
         const challenge = await sha256(input.codeVerifier);
         if (!constantTimeEqual(challenge, code.code_challenge))
@@ -348,24 +381,29 @@ export class OAuthService {
         };
     }
 
-    async listConnectedApps(firebaseUid: string): Promise<ConnectedAppRow[]> {
+    async listConnectedApps(firebaseUid: string, email?: string): Promise<ConnectedAppRow[]> {
+        const normalizedEmail = email?.trim().toLowerCase() ?? "";
         const { results } = await this.db.prepare(
             `SELECT a.client_id, a.name, a.description, g.scopes, g.granted_at, g.revoked_at
              FROM oauth_grants g INNER JOIN oauth_apps a ON a.client_id = g.client_id
-             WHERE g.firebase_uid = ? ORDER BY g.granted_at DESC`
-        ).bind(firebaseUid).all<ConnectedAppRow>();
+             WHERE g.firebase_uid = ? OR (? <> '' AND lower(g.email) = ?)
+             ORDER BY g.granted_at DESC`
+        ).bind(firebaseUid, normalizedEmail, normalizedEmail).all<ConnectedAppRow>();
         return results;
     }
 
-    async revokeGrant(firebaseUid: string, clientId: string): Promise<void> {
+    async revokeGrant(firebaseUid: string, clientId: string, email?: string): Promise<void> {
         const now = new Date().toISOString();
+        const normalizedEmail = email?.trim().toLowerCase() ?? "";
         await this.db.batch([
-            this.db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE firebase_uid = ? AND client_id = ? AND revoked_at IS NULL")
-                .bind(now, firebaseUid, clientId),
-            this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE firebase_uid = ? AND client_id = ? AND revoked_at IS NULL")
-                .bind(now, firebaseUid, clientId),
-            this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE firebase_uid = ? AND client_id = ? AND revoked_at IS NULL")
-                .bind(now, firebaseUid, clientId)
+            this.db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
+                .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+            this.db.prepare("UPDATE oauth_authorization_codes SET consumed_at = ? WHERE client_id = ? AND consumed_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
+                .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+            this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
+                .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+            this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))")
+                .bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail)
         ]);
     }
 
@@ -396,15 +434,23 @@ export class OAuthService {
      */
     private async resolveKansukeMember(email: string, studentId?: string) {
         const normalizedEmail = email.trim().toLowerCase();
-        if (!normalizedEmail || !/^[^\s@]+@ge\.osaka-sandai\.ac\.jp$/.test(normalizedEmail))
-            throw HttpError.createForbidden("A verified university email address is required");
-        const row = await this.db.prepare(
+        const normalizedStudentId = studentId?.trim().replace(/^s/i, "").toUpperCase() ?? "";
+        const validEmail = /^[^\\s@]+@ge\\.osaka-sandai\\.ac\\.jp$/.test(normalizedEmail);
+        if (!validEmail && !normalizedStudentId)
+            throw HttpError.createForbidden("A verified university email address or student ID is required");
+
+        const byEmail = validEmail ? await this.db.prepare(
             "SELECT id, student_id, email, local_id, status FROM members WHERE lower(email) = ?"
-        ).bind(normalizedEmail).first<{ id: number; student_id: string; email: string; local_id: string | null; status: string }>();
+        ).bind(normalizedEmail).first<{ id: number; student_id: string; email: string; local_id: string | null; status: string }>() : null;
+        const byStudentId = normalizedStudentId ? await this.db.prepare(
+            "SELECT id, student_id, email, local_id, status FROM members WHERE upper(replace(student_id, 's', '')) = ?"
+        ).bind(normalizedStudentId).first<{ id: number; student_id: string; email: string; local_id: string | null; status: string }>() : null;
+
+        if (byEmail && byStudentId && byEmail.id !== byStudentId.id)
+            throw HttpError.createForbidden("Email and student ID identify different members");
+        const row = byEmail ?? byStudentId;
         if (!row || row.status !== "active")
             throw HttpError.createForbidden("No active web-api member matches this Kansuke account");
-        if (studentId && row.student_id.toLowerCase() !== studentId.trim().toLowerCase())
-            throw HttpError.createForbidden("Student ID and email do not match the same member");
         return {
             // Firebase UIDが既に紐づいていればそれを再利用し、未連携ならOAuth専用IDを使う。
             // OAuth専用IDをmembers.local_idへ書き戻してはいけない。
@@ -414,18 +460,124 @@ export class OAuthService {
         };
     }
 
-    async authorizeKansukeUser(input: {
-        clientId: string; clientSecret: string; email: string; studentId?: string;
+    async createKansukeConsentRequest(input: {
+        clientId: string;
+        clientSecret: string;
+        email: string;
+        studentId?: string;
+        redirectUri: string;
+        state: string;
+        codeChallenge: string;
+        consentBaseUrl: string;
+    }) {
+        const app = await this.authenticateKansukeClient(input.clientId, input.clientSecret);
+        const member = await this.resolveKansukeMember(input.email, input.studentId);
+        if (!validateRedirectUri(input.redirectUri) || !safeJsonArray(app.redirect_uris).includes(input.redirectUri))
+            throw HttpError.createBadRequest("redirect_uri is not registered for this application");
+        if (input.state.length < 16 || input.state.length > 512)
+            throw HttpError.createBadRequest("Invalid OAuth state");
+        if (!/^[A-Za-z0-9_-]{43}$/.test(input.codeChallenge))
+            throw HttpError.createBadRequest("Invalid PKCE code_challenge");
+
+        const scopes = ["api"];
+        if (await this.hasActiveGrant(input.clientId, member.localId, scopes)) {
+            const code = await this.issueAuthorizationCode({
+                clientId: input.clientId,
+                firebaseUid: member.localId,
+                email: member.email,
+                redirectUri: input.redirectUri,
+                scopes,
+                codeChallenge: input.codeChallenge
+            });
+            const redirect = new URL(input.redirectUri);
+            redirect.searchParams.set("code", code);
+            redirect.searchParams.set("state", input.state);
+            return { connected: true, redirectUrl: redirect.toString() };
+        }
+
+        const requestId = randomToken("wapi_consent_");
+        await this.db.prepare(
+            "INSERT INTO oauth_consent_requests (request_hash, client_id, firebase_uid, email, student_id, redirect_uri, state, code_challenge, scopes, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(
+            await sha256(requestId), input.clientId, member.localId, member.email,
+            member.studentId, input.redirectUri, input.state, input.codeChallenge,
+            JSON.stringify(scopes), isoAfter(10 * 60)
+        ).run();
+
+        const consentUrl = new URL("/oauth/consent/", input.consentBaseUrl);
+        consentUrl.searchParams.set("request_id", requestId);
+        return { connected: false, consentUrl: consentUrl.toString() };
+    }
+
+    async getKansukeConsentRequest(requestId: string) {
+        const row = await this.db.prepare(
+            `SELECT r.*, a.name AS app_name, a.description AS app_description, a.status AS app_status
+             FROM oauth_consent_requests r
+             INNER JOIN oauth_apps a ON a.client_id = r.client_id
+             WHERE r.request_hash = ? AND r.consumed_at IS NULL`
+        ).bind(await sha256(requestId)).first<OAuthConsentRequestRow & {
+            app_name: string; app_description: string; app_status: string;
+        }>();
+        if (!row || row.app_status !== "active" || Date.parse(row.expires_at) <= Date.now())
+            throw HttpError.createBadRequest("Consent request is invalid or expired");
+        return {
+            application: { name: row.app_name, description: row.app_description },
+            user: { email: row.email, studentId: row.student_id },
+            scopes: safeJsonArray(row.scopes),
+            expiresAt: row.expires_at
+        };
+    }
+
+    async decideKansukeConsentRequest(requestId: string, approved: boolean) {
+        const row = await this.db.prepare(
+            `SELECT r.*, a.status AS app_status
+             FROM oauth_consent_requests r
+             INNER JOIN oauth_apps a ON a.client_id = r.client_id
+             WHERE r.request_hash = ? AND r.consumed_at IS NULL`
+        ).bind(await sha256(requestId)).first<OAuthConsentRequestRow & { app_status: string }>();
+        if (!row || row.app_status !== "active" || Date.parse(row.expires_at) <= Date.now())
+            throw HttpError.createBadRequest("Consent request is invalid or expired");
+
+        const consumedAt = new Date().toISOString();
+        const consumed = await this.db.prepare(
+            "UPDATE oauth_consent_requests SET consumed_at = ? WHERE request_hash = ? AND consumed_at IS NULL AND expires_at > ?"
+        ).bind(consumedAt, row.request_hash, consumedAt).run();
+        if (!consumed.meta.changes)
+            throw HttpError.createBadRequest("Consent request has already been used");
+
+        const redirect = new URL(row.redirect_uri);
+        if (approved) {
+            await this.grantAuthorization({
+                clientId: row.client_id,
+                firebaseUid: row.firebase_uid,
+                email: row.email,
+                scopes: safeJsonArray(row.scopes)
+            });
+            const code = await this.issueAuthorizationCode({
+                clientId: row.client_id,
+                firebaseUid: row.firebase_uid,
+                email: row.email,
+                redirectUri: row.redirect_uri,
+                scopes: safeJsonArray(row.scopes),
+                codeChallenge: row.code_challenge
+            });
+            redirect.searchParams.set("code", code);
+        } else {
+            redirect.searchParams.set("error", "access_denied");
+        }
+        redirect.searchParams.set("state", row.state);
+        return { redirectUrl: redirect.toString(), approved };
+    }
+
+    async exchangeKansukeAuthorizationCode(input: {
+        clientId: string;
+        clientSecret: string;
+        code: string;
+        redirectUri: string;
+        codeVerifier: string;
     }) {
         await this.authenticateKansukeClient(input.clientId, input.clientSecret);
-        const member = await this.resolveKansukeMember(input.email, input.studentId);
-        await this.grantAuthorization({
-            clientId: input.clientId,
-            firebaseUid: member.localId,
-            email: member.email,
-            scopes: ["api"]
-        });
-        return { connected: true, email: member.email, studentId: member.studentId };
+        return await this.exchangeAuthorizationCode(input);
     }
 
     async issueKansukeToken(input: {
@@ -458,7 +610,7 @@ export class OAuthService {
     }) {
         await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
-        await this.revokeGrant(member.localId, input.clientId);
+        await this.revokeGrant(member.localId, input.clientId, member.email);
         return { connected: false };
     }
 
