@@ -389,7 +389,15 @@ export class OAuthService {
              WHERE g.firebase_uid = ? OR (? <> '' AND lower(g.email) = ?)
              ORDER BY g.granted_at DESC`
         ).bind(firebaseUid, normalizedEmail, normalizedEmail).all<ConnectedAppRow>();
-        return results;
+        const unique = new Map<string, ConnectedAppRow>();
+        for (const app of results) {
+            const previous = unique.get(app.client_id);
+            if (!previous || (previous.revoked_at && !app.revoked_at) ||
+                Date.parse(app.granted_at) > Date.parse(previous.granted_at)) {
+                unique.set(app.client_id, app);
+            }
+        }
+        return [...unique.values()];
     }
 
     async revokeGrant(firebaseUid: string, clientId: string, email?: string): Promise<void> {
