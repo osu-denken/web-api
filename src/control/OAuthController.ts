@@ -48,6 +48,7 @@ export class OAuthController extends IController {
                     case "token": return await this.kansukeToken();
                     case "status": return await this.kansukeStatus();
                     case "revoke": return await this.kansukeRevoke();
+                    case "me": return await this.kansukeMe();
                 }
                 break;
             case "connected-apps":
@@ -305,6 +306,25 @@ export class OAuthController extends IController {
             email: body.email!, studentId: body.student_id
         });
         return createJsonResponse({ success: true, ...result });
+    }
+
+    /** OAuthアクセストークンに紐づく本人のweb-apiアカウント情報。 */
+    private async kansukeMe() {
+        if (this.request?.method !== "GET") throw HttpError.createMethodNotAllowed("GET only");
+        const auth = await this.resolveAuth();
+        return createJsonResponse({
+            success: true,
+            member: {
+                id: auth.member.id,
+                studentId: auth.member.studentId,
+                email: auth.member.email,
+                name: auth.member.name,
+                status: auth.member.status,
+                roleBits: auth.member.roleBits,
+                permissions: auth.permissions,
+                accountOnly: Boolean(auth.accountOnly)
+            }
+        });
     }
 
     private async listConnectedApps() {
