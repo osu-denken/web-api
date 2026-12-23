@@ -121,6 +121,8 @@ export abstract class IController {
         const account = await this.accounts?.findByLocalId(user.localId);
         if (!account || account.status !== "active")
             throw HttpError.createForbidden("This account is not registered or has been disabled");
+        if (!user.emailVerified)
+            throw HttpError.createForbidden("Verify your email address before using this account");
 
         const accountMember: Member = {
             id: -account.id,
