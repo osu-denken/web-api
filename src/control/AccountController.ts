@@ -84,6 +84,8 @@ export class AccountController extends IController {
         const existingMember = await this.members?.findByEmail(email);
         if (existingMember)
             throw HttpError.createBadRequest("This email belongs to a roster member; manage it from member management");
+        if (await this.repository.findByEmail(email))
+            throw HttpError.createBadRequest("An account already exists for this email address");
 
         const token = generateInviteCode(40);
         const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
