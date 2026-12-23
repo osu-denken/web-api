@@ -95,6 +95,21 @@ export function normalizeStudentEmail(input: string, domain: string): string {
 }
 
 /**
+ * ログイン入力を正規化する。
+ * 学籍番号は大学メールアドレスへ変換し、メールアドレスはドメインを問わず
+ * 小文字化してそのまま扱う (招待で作成した非学生アカウント用)。
+ */
+export function normalizeLoginEmail(input: string, domain: string): string {
+    const normalized = input.trim().toLowerCase();
+    if (normalized.includes("@")) {
+        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalized))
+            throw HttpError.createBadRequest("A valid email address is required");
+        return normalized;
+    }
+    return normalizeStudentEmail(normalized, domain);
+}
+
+/**
  * 実効権限。
  * 卒業生は役職を退いているため、在籍時の役職によらず部員の標準権限に揃える。
  * それ以外の在籍中でない状態 (仮登録・退部・却下) は一切の権限を持たない。
