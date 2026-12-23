@@ -53,6 +53,8 @@ export class CentralKansukeController extends IController {
     private async createRequest() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         const auth = await this.checkAuthAndPermission(Permission.MemberView);
+        if (!auth.user.emailVerified)
+            throw HttpError.createForbidden("Verify your email address before using Central Kansuke");
         let body: RequestBody;
         try {
             body = await this.request!.json() as RequestBody;
