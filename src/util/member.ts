@@ -102,7 +102,7 @@ export function normalizeStudentEmail(input: string, domain: string): string {
 export function normalizeLoginEmail(input: string, domain: string): string {
     const normalized = input.trim().toLowerCase();
     if (normalized.includes("@")) {
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalized))
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized))
             throw HttpError.createBadRequest("A valid email address is required");
         return normalized;
     }
