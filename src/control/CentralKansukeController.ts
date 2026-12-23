@@ -30,8 +30,9 @@ export class CentralKansukeController extends IController {
         }
 
         if (this.path[1] === "agent") {
-            if (this.path[2] === "poll") return await this.poll();
-            if (this.path[2] === "complete" && this.path[3]) return await this.complete(this.path[3]);
+            if (this.path.length === 3 && this.path[2] === "poll") return await this.poll();
+            if (this.path.length === 4 && this.path[2] === "complete" && this.path[3])
+                return await this.complete(this.path[3]);
         }
 
         throw HttpError.createNotFound("Endpoint not found");
