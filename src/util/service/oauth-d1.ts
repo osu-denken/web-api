@@ -461,15 +461,34 @@ export class OAuthService {
         if (byEmail && byStudentId && byEmail.id !== byStudentId.id)
             throw HttpError.createForbidden("Email and student ID identify different members");
         const row = byEmail ?? byStudentId;
-        if (!row || row.status !== "active")
-            throw HttpError.createForbidden("No active web-api member matches this Kansuke account");
-        return {
-            // Firebase UIDが既に紐づいていればそれを再利用し、未連携ならOAuth専用IDを使う。
-            // OAuth専用IDをmembers.local_idへ書き戻してはいけない。
-            localId: row.local_id || `kansuke-member:${row.id}`,
-            email: row.email.toLowerCase(),
-            studentId: row.student_id
-        };
+        if (row) {
+            if (row.status !== "active")
+                throw HttpError.createForbidden("This web-api member is not active");
+            return {
+                // Firebase UIDが既に紐づいていればそれを再利用し、未連携ならOAuth専用IDを使う。
+                // OAuth専用IDをmembers.local_idへ書き戻してはいけない。
+                localId: row.local_id || `kansuke-member:${row.id}`,
+                email: row.email.toLowerCase(),
+                studentId: row.student_id
+            };
+        }
+
+        // 名簿外の一般アカウントも、検証済み大学メールが一致する場合は利用できる。
+        if (validEmail) {
+            const account = await this.db.prepare(
+                "SELECT firebase_uid, email, status FROM accounts WHERE lower(email) = ? LIMIT 1"
+            ).bind(normalizedEmail).first<{ firebase_uid: string; email: string; status: string }>();
+            if (account) {
+                if (account.status !== "active")
+                    throw HttpError.createForbidden("This web-api account is not active");
+                return {
+                    localId: account.firebase_uid,
+                    email: account.email.toLowerCase(),
+                    studentId: ""
+                };
+            }
+        }
+        throw HttpError.createForbidden("No active web-api member or account matches this Kansuke identity");
     }
 
     async createKansukeConsentRequest(input: {
