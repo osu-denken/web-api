@@ -39,7 +39,9 @@ export class PortalController extends IController {
     public async portal() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
 
-        const auth = await this.checkAuthAndPermission(Permission.DiscordInviteView);
+        const auth = await this.resolveAuth();
+        if (auth.permissions === Permission.None)
+            throw HttpError.createForbidden("You do not have access to the portal");
         const customData = await this.userCustom.get(auth.user.localId);
 
         return createJsonResponse({
@@ -48,7 +50,9 @@ export class PortalController extends IController {
             permissions: auth.permissions,
             roleBits: auth.member.roleBits,
             limits: {
-                discordInviteCode: this.env.DISCORD_INVITE,
+                discordInviteCode: auth.permissions & Permission.DiscordInviteView
+                    ? this.env.DISCORD_INVITE
+                    : null,
             },
             hasGitHubToken: Boolean(customData.githubTokenEncoded),
             hasTotp: Boolean(customData.totp),
@@ -93,6 +97,7 @@ export class PortalController extends IController {
      */
     public async memberMe() {
         const auth = await this.resolveAuth();
+        if (auth.accountOnly) throw HttpError.createNotFound("This account is not linked to the member roster");
 
         return createJsonResponse(auth.member);
     }

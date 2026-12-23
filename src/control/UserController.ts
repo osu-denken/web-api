@@ -81,7 +81,14 @@ export class UserController extends IController {
     }
 
     private normalizeEmail(email: string): string {
-        return normalizeStudentEmail(email, this.env.ALLOWED_EMAIL_DOMAIN);
+        const normalized = email.trim().toLowerCase();
+        // 学籍番号形式は従来どおり補正し、それ以外の招待メールはそのまま扱う
+        try {
+            return normalizeStudentEmail(normalized, this.env.ALLOWED_EMAIL_DOMAIN);
+        } catch (error) {
+            if (normalized.includes("@")) return normalized;
+            throw error;
+        }
     }
 
     /**
@@ -105,7 +112,7 @@ export class UserController extends IController {
         if (!this.firebase) throw HttpError.createInternalServerError("Firebase service not initialized");
 
         const body = await this.request.json() as RegisterBody;
-        const data = await new RegistrationService(this.env, this.request, this.firebase).register(body);
+        const data = await new RegistrationService(this.env, this.request, this.firebase, this.env.DB).register(body);
 
         return createJsonResponse(data);
     }

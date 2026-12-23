@@ -1,6 +1,7 @@
 import { HttpError } from "../util/HttpError";
 import { effectivePermissions, Member } from "../util/member";
-import { hasPermission, Permission } from "../util/permission";
+import { hasPermission, Permission, Role } from "../util/permission";
+import { AccountRepository } from "../util/service/accounts-d1";
 import { FirebaseService, FirebaseUser } from "../util/service/firebase";
 import { GitHubService } from "../util/service/github";
 import { MemberRepository } from "../util/service/members-d1";
@@ -14,6 +15,7 @@ export interface AuthContext {
     user: FirebaseUser;
     member: Member;
     permissions: Permission;
+    accountOnly?: boolean;
 }
 
 export abstract class IController {
@@ -21,6 +23,7 @@ export abstract class IController {
     public firebase: FirebaseService | null = null;
     public github: GitHubService | null = null;
     public members: MemberRepository | null = null;
+    public accounts: AccountRepository | null = null;
     public switchbot: SwitchBotService | null = null;
     public privatePosts: PrivatePostRepository | null = null;
 
@@ -52,10 +55,11 @@ export abstract class IController {
         });
     }
 
-    public setServices(firebase: FirebaseService | null, github: GitHubService | null, members: MemberRepository | null, switchbot: SwitchBotService | null = null, privatePosts: PrivatePostRepository | null = null) {
+    public setServices(firebase: FirebaseService | null, github: GitHubService | null, members: MemberRepository | null, switchbot: SwitchBotService | null = null, privatePosts: PrivatePostRepository | null = null, accounts: AccountRepository | null = null) {
         this.firebase = firebase;
         this.github = github;
         this.members = members;
+        this.accounts = accounts;
         this.switchbot = switchbot;
         this.privatePosts = privatePosts;
     }
@@ -103,17 +107,42 @@ export abstract class IController {
 
         const user = await this.checkAuth();
         if (!user.email) throw HttpError.createUnauthorized("Email is required for permission check");
-        if (!user.email.endsWith(this.env.ALLOWED_EMAIL_DOMAIN))
-            throw HttpError.createBadRequest(`Email must be from ${this.env.ALLOWED_EMAIL_DOMAIN} domain`);
-
         // 紐づけ済みなら local_id で引く。名簿側のメールアドレスを変えても追随できる
         const member = await this.members.findByLocalId(user.localId)
-            ?? await this.members.requireByEmail(user.email);
+            ?? await this.members.findByEmail(user.email);
 
-        // 初回認証時に Firebase アカウントと名簿を紐づける
-        if (!member.localId) await this.members.linkLocalId(member.id, user.localId);
+        if (member) {
+            // 初回認証時に Firebase アカウントと名簿を紐づける
+            if (!member.localId) await this.members.linkLocalId(member.id, user.localId);
+            return { user, member, permissions: effectivePermissions(member), accountOnly: false };
+        }
 
-        return { user, member, permissions: effectivePermissions(member) };
+        // 名簿に属さない顧問・OB等は accounts から権限を解決する
+        const account = await this.accounts?.findByLocalId(user.localId);
+        if (!account || account.status !== "active")
+            throw HttpError.createForbidden("This account is not registered or has been disabled");
+        if (!user.emailVerified)
+            throw HttpError.createForbidden("Verify your email address before using this account");
+
+        const accountMember: Member = {
+            id: -account.id,
+            studentId: "",
+            email: account.email,
+            localId: account.firebaseUid,
+            name: account.name,
+            furigana: null,
+            tel: null,
+            status: "active",
+            roleBits: Role.None,
+            permBits: account.permBits as Permission,
+            joinDate: null,
+            leaveDate: null,
+            approvedBy: null,
+            approvedAt: null,
+            customData: {}
+        };
+
+        return { user, member: accountMember, permissions: account.permBits as Permission, accountOnly: true };
     }
 
     /**
