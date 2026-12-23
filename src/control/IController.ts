@@ -123,7 +123,9 @@ export abstract class IController {
 
         if (member) {
             // 初回認証時に Firebase アカウントと名簿を紐づける
-            if (!member.localId) await this.members.linkLocalId(member.id, user.localId);
+            // OAuth連携ユーザーの localId はOAuthトークンの識別子であり、Firebase UIDではない。
+            // これを members.local_id に保存すると、本人のFirebaseログイン紐付けを壊すため書き込まない。
+            if (!member.localId && !user.oauthClientId) await this.members.linkLocalId(member.id, user.localId);
             return { user, member, permissions: effectivePermissions(member), accountOnly: false };
         }
 
