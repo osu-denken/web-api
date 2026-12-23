@@ -42,6 +42,14 @@ export class OAuthController extends IController {
             case "authorize": return await this.authorize();
             case "token": return await this.token();
             case "revoke": return await this.revoke();
+            case "kansuke":
+                switch (this.path[2]) {
+                    case "authorize": return await this.kansukeAuthorize();
+                    case "token": return await this.kansukeToken();
+                    case "status": return await this.kansukeStatus();
+                    case "revoke": return await this.kansukeRevoke();
+                }
+                break;
             case "connected-apps":
                 switch (this.path[2]) {
                     case "list": return await this.listConnectedApps();
@@ -241,6 +249,62 @@ export class OAuthController extends IController {
             clientId: body.client_id, clientSecret: body.client_secret, token: body.token
         });
         return createJsonResponse({ success: true });
+    }
+
+    /**
+     * Kansuke専用のサーバー間連携。Kansuke側で既存セッションを確認し、
+     * ユーザーが明示的に許可した後にだけ呼び出す。
+     */
+    private async readKansukeClientBody() {
+        const body = await this.readJson<{
+            client_id?: string; client_secret?: string; email?: string; student_id?: string;
+        }>();
+        if (!body.client_id || !body.client_secret || !body.email)
+            throw HttpError.createBadRequest("client_id, client_secret and email are required");
+        return body;
+    }
+
+    private async kansukeAuthorize() {
+        if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        const body = await this.readKansukeClientBody();
+        const result = await this.oauth.authorizeKansukeUser({
+            clientId: body.client_id!, clientSecret: body.client_secret!,
+            email: body.email!, studentId: body.student_id
+        });
+        return createJsonResponse({ success: true, ...result });
+    }
+
+    private async kansukeToken() {
+        if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        const body = await this.readKansukeClientBody();
+        const result = await this.oauth.issueKansukeToken({
+            clientId: body.client_id!, clientSecret: body.client_secret!,
+            email: body.email!, studentId: body.student_id
+        });
+        return new Response(JSON.stringify(result), {
+            status: 200,
+            headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Pragma": "no-cache" }
+        });
+    }
+
+    private async kansukeStatus() {
+        if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        const body = await this.readKansukeClientBody();
+        const result = await this.oauth.kansukeGrantStatus({
+            clientId: body.client_id!, clientSecret: body.client_secret!,
+            email: body.email!, studentId: body.student_id
+        });
+        return createJsonResponse({ success: true, ...result });
+    }
+
+    private async kansukeRevoke() {
+        if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        const body = await this.readKansukeClientBody();
+        const result = await this.oauth.revokeKansukeUser({
+            clientId: body.client_id!, clientSecret: body.client_secret!,
+            email: body.email!, studentId: body.student_id
+        });
+        return createJsonResponse({ success: true, ...result });
     }
 
     private async listConnectedApps() {
