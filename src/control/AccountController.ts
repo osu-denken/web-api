@@ -12,7 +12,6 @@ const ASSIGNABLE_PERMISSIONS =
     Permission.PageEdit |
     Permission.SwitchBotControl |
     Permission.PrivatePostView |
-    Permission.PrivatePostEdit |
     Permission.ImageUpload |
     Permission.ImageDelete;
 
