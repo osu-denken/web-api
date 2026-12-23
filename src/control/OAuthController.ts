@@ -45,6 +45,12 @@ export class OAuthController extends IController {
             case "kansuke":
                 switch (this.path[2]) {
                     case "authorize": return await this.kansukeAuthorize();
+                    case "consent":
+                        switch (this.path[3]) {
+                            case "details": return await this.kansukeConsentDetails();
+                            case "decision": return await this.kansukeConsentDecision();
+                        }
+                        break;
                     case "token": return await this.kansukeToken();
                     case "status": return await this.kansukeStatus();
                     case "revoke": return await this.kansukeRevoke();
@@ -73,6 +79,7 @@ export class OAuthController extends IController {
             response_types_supported: ["code"],
             grant_types_supported: ["authorization_code", "refresh_token"],
             code_challenge_methods_supported: ["S256"],
+            scopes_supported: ["api"],
             token_endpoint_auth_methods_supported: ["client_secret_post"]
         });
     }
@@ -110,9 +117,8 @@ export class OAuthController extends IController {
         if (!Array.isArray(redirectUris) || redirectUris.length > 10 ||
             redirectUris.some(uri => typeof uri !== "string" || uri.length > 500 || !validateRedirectUri(uri)) ||
             new Set(redirectUris).size !== redirectUris.length ||
-            (!serverOnly && redirectUris.length < 1) ||
-            (serverOnly && redirectUris.length !== 0))
-            throw HttpError.createBadRequest("Browser OAuth apps require 1 to 10 HTTPS redirectUris; server-only apps must use an empty redirectUris array");
+            redirectUris.length < 1)
+            throw HttpError.createBadRequest("OAuth apps require 1 to 10 valid redirectUris, including server-only apps");
 
         const credentials = await this.oauth.createApp({
             name, description, redirectUris, createdBy: auth.user.localId, serverOnly
@@ -263,28 +269,94 @@ export class OAuthController extends IController {
         const body = await this.readJson<{
             client_id?: string; client_secret?: string; email?: string; student_id?: string;
         }>();
-        if (!body.client_id || !body.client_secret || !body.email)
-            throw HttpError.createBadRequest("client_id, client_secret and email are required");
+        if (!body.client_id || !body.client_secret || (!body.email && !body.student_id))
+            throw HttpError.createBadRequest("client_id, client_secret and email or student_id are required");
         return body;
     }
 
     private async kansukeAuthorize() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
-        const body = await this.readKansukeClientBody();
-        const result = await this.oauth.authorizeKansukeUser({
-            clientId: body.client_id!, clientSecret: body.client_secret!,
-            email: body.email!, studentId: body.student_id
+        const body = await this.readJson<{
+            client_id?: string;
+            client_secret?: string;
+            email?: string;
+            student_id?: string;
+            redirect_uri?: string;
+            state?: string;
+            code_challenge?: string;
+            code_challenge_method?: string;
+        }>();
+        if (!body.client_id || !body.client_secret || (!body.email && !body.student_id) ||
+            !body.redirect_uri || !body.state || !body.code_challenge ||
+            body.code_challenge_method !== "S256")
+            throw HttpError.createBadRequest("client credentials, user identity, redirect_uri, state and S256 PKCE are required");
+        const consentBaseUrl = this.env?.SITE_ORIGIN || `https://${this.env?.SITE_DOMAIN || "osu-denken.net"}`;
+        const result = await this.oauth.createKansukeConsentRequest({
+            clientId: body.client_id,
+            clientSecret: body.client_secret,
+            email: body.email ?? "",
+            studentId: body.student_id,
+            redirectUri: body.redirect_uri,
+            state: body.state,
+            codeChallenge: body.code_challenge,
+            consentBaseUrl
         });
+        return createJsonResponse({ success: true, ...result });
+    }
+
+    private async kansukeConsentDetails() {
+        if (this.request?.method !== "GET") throw HttpError.createMethodNotAllowed("GET only");
+        const requestId = this.url?.searchParams.get("request_id") ?? "";
+        if (!requestId) throw HttpError.createBadRequest("request_id is required");
+        const result = await this.oauth.getKansukeConsentRequest(requestId);
+        return createJsonResponse({ success: true, ...result });
+    }
+
+    private async kansukeConsentDecision() {
+        if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        const body = await this.readJson<{ request_id?: string; approved?: boolean }>();
+        if (!body.request_id || typeof body.approved !== "boolean")
+            throw HttpError.createBadRequest("request_id and approved are required");
+        const result = await this.oauth.decideKansukeConsentRequest(body.request_id, body.approved);
         return createJsonResponse({ success: true, ...result });
     }
 
     private async kansukeToken() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
-        const body = await this.readKansukeClientBody();
-        const result = await this.oauth.issueKansukeToken({
-            clientId: body.client_id!, clientSecret: body.client_secret!,
-            email: body.email!, studentId: body.student_id
-        });
+        const body = await this.readJson<{
+            client_id?: string;
+            client_secret?: string;
+            grant_type?: string;
+            code?: string;
+            redirect_uri?: string;
+            code_verifier?: string;
+            email?: string;
+            student_id?: string;
+        }>();
+        if (!body.client_id || !body.client_secret)
+            throw HttpError.createBadRequest("client_id and client_secret are required");
+
+        let result;
+        if (body.grant_type === "authorization_code") {
+            if (!body.code || !body.redirect_uri || !body.code_verifier)
+                throw HttpError.createBadRequest("code, redirect_uri and code_verifier are required");
+            result = await this.oauth.exchangeKansukeAuthorizationCode({
+                clientId: body.client_id,
+                clientSecret: body.client_secret,
+                code: body.code,
+                redirectUri: body.redirect_uri,
+                codeVerifier: body.code_verifier
+            });
+        } else {
+            if (!body.email && !body.student_id)
+                throw HttpError.createBadRequest("email or student_id is required");
+            result = await this.oauth.issueKansukeToken({
+                clientId: body.client_id,
+                clientSecret: body.client_secret,
+                email: body.email ?? "",
+                studentId: body.student_id
+            });
+        }
         return new Response(JSON.stringify(result), {
             status: 200,
             headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Pragma": "no-cache" }
@@ -337,7 +409,7 @@ export class OAuthController extends IController {
     private async listConnectedApps() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         const user = await this.requireFirebaseUser();
-        const apps = await this.oauth.listConnectedApps(user.localId);
+        const apps = await this.oauth.listConnectedApps(user.localId, user.email);
         return createJsonResponse({
             success: true,
             apps: apps.map(app => ({
@@ -356,7 +428,7 @@ export class OAuthController extends IController {
         const user = await this.requireFirebaseUser();
         const { clientId } = await this.readJson<{ clientId?: string }>();
         if (!clientId) throw HttpError.createBadRequest("clientId is required");
-        await this.oauth.revokeGrant(user.localId, clientId);
+        await this.oauth.revokeGrant(user.localId, clientId, user.email);
         return createJsonResponse({ success: true });
     }
 }
