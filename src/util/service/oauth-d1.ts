@@ -566,7 +566,7 @@ export class OAuthService {
         const existingGrant = await this.db.prepare(
             `SELECT firebase_uid, scopes FROM oauth_grants
              WHERE client_id = ? AND revoked_at IS NULL
-               AND (firebase_uid = ? OR lower(email) = ? OR upper(ltrim(student_id, 'sS')) = ?)
+               AND (firebase_uid = ? OR lower(email) = ? OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))
              LIMIT 1`
         ).bind(input.clientId, member.localId, member.email, member.studentId.replace(/^s/i, "").toUpperCase())
             .first<{ firebase_uid: string; scopes: string }>();
@@ -683,7 +683,7 @@ export class OAuthService {
         const grant = await this.db.prepare(
             `SELECT firebase_uid, scopes FROM oauth_grants
              WHERE client_id = ? AND revoked_at IS NULL
-               AND (firebase_uid = ? OR lower(email) = ? OR upper(ltrim(student_id, 'sS')) = ?)
+               AND (firebase_uid = ? OR lower(email) = ? OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))
              LIMIT 1`
         ).bind(input.clientId, member.localId, member.email, normalizedStudentId)
             .first<{ firebase_uid: string; scopes: string }>();
@@ -707,7 +707,7 @@ export class OAuthService {
         const grant = await this.db.prepare(
             `SELECT 1 AS active FROM oauth_grants
              WHERE client_id = ? AND revoked_at IS NULL
-               AND (firebase_uid = ? OR lower(email) = ? OR upper(ltrim(student_id, 'sS')) = ?)
+               AND (firebase_uid = ? OR lower(email) = ? OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))
              LIMIT 1`
         ).bind(input.clientId, member.localId, member.email, normalizedStudentId)
             .first<{ active: number }>();
