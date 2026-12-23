@@ -55,7 +55,7 @@ export class CentralKansukeController extends IController {
         const auth = await this.checkAuthAndPermission(Permission.MemberView);
         let body: RequestBody;
         try {
-            body = await this.request.json() as RequestBody;
+            body = await this.request!.json() as RequestBody;
         } catch {
             throw HttpError.createBadRequest("A valid JSON request body is required");
         }
@@ -64,6 +64,13 @@ export class CentralKansukeController extends IController {
         if (!message || message.length > 4000)
             throw HttpError.createBadRequest("message must contain between 1 and 4000 characters");
         const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : null;
+        const email = String(auth.user.email ?? "").trim().toLowerCase();
+        if (!email) throw HttpError.createUnauthorized("A verified email address is required");
+
+        // 古い応答本文を残し続けない。キューと結果は最大24時間で整理する。
+        await this.db.prepare(
+            "DELETE FROM central_kansuke_requests WHERE created_at < ?"
+        ).bind(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).run();
 
         const recent = await this.db.prepare(
             "SELECT COUNT(*) AS count FROM central_kansuke_requests WHERE requester_uid = ? AND created_at >= ?"
@@ -73,10 +80,10 @@ export class CentralKansukeController extends IController {
 
         const id = crypto.randomUUID();
         const now = new Date().toISOString();
-        const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
         await this.db.prepare(
             "INSERT INTO central_kansuke_requests (id, requester_uid, requester_email, message, conversation_id, status, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)"
-        ).bind(id, auth.user.localId, auth.user.email, message, conversationId, now, now, expiresAt).run();
+        ).bind(id, auth.user.localId, email, message, conversationId, now, now, expiresAt).run();
 
         return createJsonResponse({ request_id: id, status: "queued", expires_at: expiresAt }, 202);
     }
@@ -88,9 +95,9 @@ export class CentralKansukeController extends IController {
             "SELECT id, status, result, created_at, updated_at, expires_at FROM central_kansuke_requests WHERE id = ? AND requester_uid = ?"
         ).bind(id, auth.user.localId).first<any>();
         if (!row) throw HttpError.createNotFound("Request not found");
-        if (row.status === "queued" && Date.parse(row.expires_at) <= Date.now()) {
+        if ((row.status === "queued" || row.status === "processing") && Date.parse(row.expires_at) <= Date.now()) {
             await this.db.prepare(
-                "UPDATE central_kansuke_requests SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'queued'"
+                "UPDATE central_kansuke_requests SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('queued', 'processing')"
             ).bind(new Date().toISOString(), id).run();
             row.status = "expired";
         }
@@ -113,19 +120,17 @@ export class CentralKansukeController extends IController {
         this.requireAgent();
 
         const now = new Date().toISOString();
-        const stale = new Date(Date.now() - 2 * 60 * 1000).toISOString();
         const job = await this.db.prepare(`
             UPDATE central_kansuke_requests
             SET status = 'processing', updated_at = ?
             WHERE id = (
                 SELECT id FROM central_kansuke_requests
-                WHERE expires_at > ?
-                  AND (status = 'queued' OR (status = 'processing' AND updated_at < ?))
+                WHERE expires_at > ? AND status = 'queued'
                 ORDER BY created_at
                 LIMIT 1
             )
             RETURNING id, requester_email, message, conversation_id, expires_at
-        `).bind(now, now, stale).first<any>();
+        `).bind(now, now).first<any>();
 
         return createJsonResponse({ job: job ?? null });
     }
@@ -136,7 +141,7 @@ export class CentralKansukeController extends IController {
 
         let body: AgentResultBody;
         try {
-            body = await this.request.json() as AgentResultBody;
+            body = await this.request!.json() as AgentResultBody;
         } catch {
             throw HttpError.createBadRequest("A valid JSON request body is required");
         }
