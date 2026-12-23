@@ -38,7 +38,7 @@ Store the returned `clientId` and `clientSecret` in the Kansuke server's environ
 
 1. Kansuke validates the current user's existing Google OIDC session.
 2. Kansuke sends the verified email (and student ID derived from the university email) to `POST /v1/oauth/kansuke/authorize`, together with its client credentials, registered callback URI, state and S256 PKCE challenge.
-3. web-api resolves the active member by email or student ID. If there is no active grant, it creates a random, one-time consent request that expires after ten minutes and returns the consent page URL.
+3. web-api resolves an active roster member by university email or student ID; if no roster member matches, it can resolve an active standalone account by university email. If there is no active grant, it creates a random, one-time consent request that expires after ten minutes and returns the consent page URL.
 4. The consent page shows the app name, the matched email/student ID, and the requested access. The user explicitly approves or declines.
 5. On approval, web-api creates the per-user grant and a short-lived authorization code, then redirects to Kansuke's callback with the original state.
 6. Kansuke validates state and exchanges the code with `POST /v1/oauth/kansuke/token` using its client secret and PKCE verifier.
@@ -58,7 +58,7 @@ If the user has already granted access, the authorization endpoint skips the con
 ## Identity and permissions
 
 - Kansuke never accepts an email or student ID from the browser as proof of identity. It reads the identity from its existing server-side Google OIDC session.
-- web-api matches the supplied university email or student ID against an active member. If both resolve to different members, the request is rejected.
+- web-api matches the supplied university email or student ID against an active member. If both resolve to different members, the request is rejected. Active standalone accounts can also match by verified university email.
 - The consent page displays the resolved web-api identity before the user approves.
 - OAuth access tokens are associated with that member's existing web-api identity. Every API request still runs web-api's normal permission checks.
 - The connected-apps section in the web-api portal lists and revokes Kansuke grants by Firebase UID or verified email.
