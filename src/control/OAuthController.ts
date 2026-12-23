@@ -100,19 +100,22 @@ export class OAuthController extends IController {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         await this.requireFirebaseUser();
         const auth = await this.checkAuthAndPermission(Permission.MemberManage);
-        const body = await this.readJson<{ name?: string; description?: string; redirectUris?: string[] }>();
+        const body = await this.readJson<{ name?: string; description?: string; redirectUris?: string[]; serverOnly?: boolean }>();
         const name = body.name?.trim();
         const description = body.description?.trim() ?? "";
-        const redirectUris = body.redirectUris;
+        const serverOnly = body.serverOnly === true;
+        const redirectUris = body.redirectUris ?? [];
         if (!name || name.length > 100) throw HttpError.createBadRequest("name must be 1 to 100 characters");
         if (description.length > 500) throw HttpError.createBadRequest("description must be 500 characters or fewer");
-        if (!Array.isArray(redirectUris) || redirectUris.length < 1 || redirectUris.length > 10 ||
+        if (!Array.isArray(redirectUris) || redirectUris.length > 10 ||
             redirectUris.some(uri => typeof uri !== "string" || uri.length > 500 || !validateRedirectUri(uri)) ||
-            new Set(redirectUris).size !== redirectUris.length)
-            throw HttpError.createBadRequest("redirectUris must contain 1 to 10 unique HTTPS URLs (localhost HTTP is allowed for development)");
+            new Set(redirectUris).size !== redirectUris.length ||
+            (!serverOnly && redirectUris.length < 1) ||
+            (serverOnly && redirectUris.length !== 0))
+            throw HttpError.createBadRequest("Browser OAuth apps require 1 to 10 HTTPS redirectUris; server-only apps must use an empty redirectUris array");
 
         const credentials = await this.oauth.createApp({
-            name, description, redirectUris, createdBy: auth.user.localId
+            name, description, redirectUris, createdBy: auth.user.localId, serverOnly
         });
         return createJsonResponse({
             success: true,
