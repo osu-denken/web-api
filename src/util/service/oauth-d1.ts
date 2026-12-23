@@ -343,6 +343,7 @@ export class OAuthService {
         const now = new Date().toISOString();
         await this.db.batch([
             this.db.prepare("UPDATE oauth_apps SET status = 'disabled' WHERE client_id = ?").bind(clientId),
+            this.db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL").bind(now, clientId),
             this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL").bind(now, clientId),
             this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL").bind(now, clientId)
         ]);
