@@ -57,6 +57,12 @@ interface OAuthConsentRequestRow {
     consumed_at: string | null;
 }
 
+interface KansukeConsentIdentity {
+    firebaseUid: string;
+    email: string;
+    studentId?: string;
+}
+
 interface RefreshTokenRow {
     token_hash: string;
     family_id: string;
@@ -605,7 +611,22 @@ export class OAuthService {
         return { connected: false, consentUrl: consentUrl.toString() };
     }
 
-    async getKansukeConsentRequest(requestId: string) {
+    private assertKansukeConsentIdentity(
+        row: OAuthConsentRequestRow,
+        identity: KansukeConsentIdentity
+    ): void {
+        const requestEmail = row.email.trim().toLowerCase();
+        const signedInEmail = identity.email.trim().toLowerCase();
+        const requestStudentId = row.student_id.trim().replace(/^s/i, "").toUpperCase();
+        const signedInStudentId = (identity.studentId ?? "").trim().replace(/^s/i, "").toUpperCase();
+        const matches = row.firebase_uid === identity.firebaseUid ||
+            (!!requestEmail && !!signedInEmail && requestEmail === signedInEmail) ||
+            (!!requestStudentId && !!signedInStudentId && requestStudentId === signedInStudentId);
+        if (!matches)
+            throw HttpError.createForbidden("Sign in with the web-api account that matches the Kansuke account");
+    }
+
+    async getKansukeConsentRequest(requestId: string, identity: KansukeConsentIdentity) {
         const row = await this.db.prepare(
             `SELECT r.*, a.name AS app_name, a.description AS app_description, a.status AS app_status
              FROM oauth_consent_requests r
@@ -616,6 +637,7 @@ export class OAuthService {
         }>();
         if (!row || row.app_status !== "active" || Date.parse(row.expires_at) <= Date.now())
             throw HttpError.createBadRequest("Consent request is invalid or expired");
+        this.assertKansukeConsentIdentity(row, identity);
         return {
             application: { name: row.app_name, description: row.app_description },
             user: { email: row.email, studentId: row.student_id },
@@ -624,7 +646,11 @@ export class OAuthService {
         };
     }
 
-    async decideKansukeConsentRequest(requestId: string, approved: boolean) {
+    async decideKansukeConsentRequest(
+        requestId: string,
+        approved: boolean,
+        identity: KansukeConsentIdentity
+    ) {
         const row = await this.db.prepare(
             `SELECT r.*, a.status AS app_status
              FROM oauth_consent_requests r
@@ -633,6 +659,7 @@ export class OAuthService {
         ).bind(await sha256(requestId)).first<OAuthConsentRequestRow & { app_status: string }>();
         if (!row || row.app_status !== "active" || Date.parse(row.expires_at) <= Date.now())
             throw HttpError.createBadRequest("Consent request is invalid or expired");
+        this.assertKansukeConsentIdentity(row, identity);
 
         const consumedAt = new Date().toISOString();
         const consumed = await this.db.prepare(
@@ -676,32 +703,6 @@ export class OAuthService {
     }) {
         await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         return await this.exchangeAuthorizationCode(input);
-    }
-
-    async issueKansukeToken(input: {
-        clientId: string; clientSecret: string; email: string; studentId?: string;
-    }) {
-        await this.authenticateKansukeClient(input.clientId, input.clientSecret);
-        const member = await this.resolveKansukeMember(input.email, input.studentId);
-        const normalizedStudentId = member.studentId.replace(/^s/i, "").toUpperCase();
-        const grant = await this.db.prepare(
-            `SELECT firebase_uid, scopes FROM oauth_grants
-             WHERE client_id = ? AND revoked_at IS NULL
-               AND (firebase_uid = ? OR lower(email) = ? OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))
-             LIMIT 1`
-        ).bind(
-            input.clientId, member.localId, member.email,
-            normalizedStudentId, normalizedStudentId
-        ).first<{ firebase_uid: string; scopes: string }>();
-        const scopes = grant ? safeJsonArray(grant.scopes) : [];
-        if (!grant || !scopes.includes("api"))
-            throw HttpError.createForbidden("Kansuke has not been authorized by this web-api member");
-        return await this.issueAccessToken({
-            clientId: input.clientId,
-            firebaseUid: grant.firebase_uid,
-            email: member.email,
-            scopes
-        });
     }
 
     async kansukeGrantStatus(input: {
