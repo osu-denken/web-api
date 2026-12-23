@@ -93,6 +93,7 @@ export class PortalController extends IController {
      */
     public async memberMe() {
         const auth = await this.resolveAuth();
+        if (auth.accountOnly) throw HttpError.createNotFound("This account is not linked to the member roster");
 
         return createJsonResponse(auth.member);
     }
