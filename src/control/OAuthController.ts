@@ -314,6 +314,15 @@ export class OAuthController extends IController {
 
     private async kansukeConsentDecision() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        const expectedOrigin = this.env?.SITE_ORIGIN || `https://${this.env?.SITE_DOMAIN || "osu-denken.net"}`;
+        const origin = this.request?.headers.get("Origin") ?? "";
+        try {
+            if (!origin || new URL(origin).origin !== new URL(expectedOrigin).origin)
+                throw HttpError.createForbidden("Consent decisions must come from the web-api consent site");
+        } catch (e) {
+            if (e instanceof HttpError) throw e;
+            throw HttpError.createForbidden("Consent decision origin is invalid");
+        }
         const body = await this.readJson<{ request_id?: string; approved?: boolean }>();
         if (!body.request_id || typeof body.approved !== "boolean")
             throw HttpError.createBadRequest("request_id and approved are required");
