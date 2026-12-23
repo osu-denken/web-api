@@ -109,6 +109,21 @@ Replace both the access token and refresh token with the newly returned pair. A 
 - `POST /v1/oauth/connected-apps/list` lists applications connected to the signed-in user.
 - `POST /v1/oauth/connected-apps/revoke` with `{ "clientId": "..." }` revokes that application's access.
 
+## Disconnect a user's grant
+
+When a user disconnects an application inside that application, the confidential client can revoke only its own grant for the user's verified email. This also revokes all of that app's access and refresh tokens for the user.
+
+```http
+POST /v1/oauth/disconnect
+Content-Type: application/json
+
+{
+  "client_id": "wapi_app_...",
+  "client_secret": "...",
+  "email": "student@ge.osaka-sandai.ac.jp"
+}
+```
+
 ## Revocation
 
 A client can revoke one of its tokens:
