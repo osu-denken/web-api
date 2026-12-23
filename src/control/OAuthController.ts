@@ -338,7 +338,10 @@ export class OAuthController extends IController {
         const requestId = this.url?.searchParams.get("request_id") ?? "";
         if (!requestId) throw HttpError.createBadRequest("request_id is required");
         const result = await this.oauth.getKansukeConsentRequest(requestId, identity);
-        return createJsonResponse({ success: true, ...result });
+        const response = createJsonResponse({ success: true, ...result });
+        response.headers.set("Cache-Control", "no-store");
+        response.headers.set("Pragma", "no-cache");
+        return response;
     }
 
     private async kansukeConsentDecision() {
@@ -357,7 +360,10 @@ export class OAuthController extends IController {
         if (!body.request_id || typeof body.approved !== "boolean")
             throw HttpError.createBadRequest("request_id and approved are required");
         const result = await this.oauth.decideKansukeConsentRequest(body.request_id, body.approved, identity);
-        return createJsonResponse({ success: true, ...result });
+        const response = createJsonResponse({ success: true, ...result });
+        response.headers.set("Cache-Control", "no-store");
+        response.headers.set("Pragma", "no-cache");
+        return response;
     }
 
     private async kansukeToken() {
