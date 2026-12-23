@@ -563,13 +563,16 @@ export class OAuthService {
             throw HttpError.createBadRequest("Invalid PKCE code_challenge");
 
         const scopes = ["api"];
+        const normalizedStudentId = member.studentId.replace(/^s/i, "").toUpperCase();
         const existingGrant = await this.db.prepare(
             `SELECT firebase_uid, scopes FROM oauth_grants
              WHERE client_id = ? AND revoked_at IS NULL
                AND (firebase_uid = ? OR lower(email) = ? OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))
              LIMIT 1`
-        ).bind(input.clientId, member.localId, member.email, member.studentId.replace(/^s/i, "").toUpperCase())
-            .first<{ firebase_uid: string; scopes: string }>();
+        ).bind(
+            input.clientId, member.localId, member.email,
+            normalizedStudentId, normalizedStudentId
+        ).first<{ firebase_uid: string; scopes: string }>();
         if (existingGrant && safeJsonArray(existingGrant.scopes).includes("api")) {
             const code = await this.issueAuthorizationCode({
                 clientId: input.clientId,
@@ -685,8 +688,10 @@ export class OAuthService {
              WHERE client_id = ? AND revoked_at IS NULL
                AND (firebase_uid = ? OR lower(email) = ? OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))
              LIMIT 1`
-        ).bind(input.clientId, member.localId, member.email, normalizedStudentId)
-            .first<{ firebase_uid: string; scopes: string }>();
+        ).bind(
+            input.clientId, member.localId, member.email,
+            normalizedStudentId, normalizedStudentId
+        ).first<{ firebase_uid: string; scopes: string }>();
         const scopes = grant ? safeJsonArray(grant.scopes) : [];
         if (!grant || !scopes.includes("api"))
             throw HttpError.createForbidden("Kansuke has not been authorized by this web-api member");
@@ -709,8 +714,10 @@ export class OAuthService {
              WHERE client_id = ? AND revoked_at IS NULL
                AND (firebase_uid = ? OR lower(email) = ? OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))
              LIMIT 1`
-        ).bind(input.clientId, member.localId, member.email, normalizedStudentId)
-            .first<{ active: number }>();
+        ).bind(
+            input.clientId, member.localId, member.email,
+            normalizedStudentId, normalizedStudentId
+        ).first<{ active: number }>();
         const app = await this.getActiveApp(input.clientId);
         return { connected: !!grant, email: member.email, studentId: member.studentId, appName: app?.name ?? "" };
     }
