@@ -223,7 +223,8 @@ export class OAuthService {
             token_type: "Bearer",
             expires_in: ACCESS_TOKEN_TTL_SECONDS,
             refresh_token: refreshToken,
-            scope: input.scopes.join(" ")
+            scope: input.scopes.join(" "),
+            user: { email: input.email.toLowerCase() }
         };
     }
 
