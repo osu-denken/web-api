@@ -12,6 +12,7 @@ interface AuthorizeBody {
     code_challenge?: string;
     code_challenge_method?: string;
     approved?: boolean;
+    denied?: boolean;
 }
 
 export class OAuthController extends IController {
@@ -149,6 +150,13 @@ export class OAuthController extends IController {
 
         const requestedScopes = (body.scope ?? "api").split(/\s+/).filter(Boolean);
         const app = await this.oauth.appForAuthorization(clientId, redirectUri, requestedScopes);
+        if (body.denied === true) {
+            const callback = new URL(redirectUri);
+            callback.searchParams.set("error", "access_denied");
+            callback.searchParams.set("error_description", "The user denied the authorization request");
+            callback.searchParams.set("state", state);
+            return createJsonResponse({ success: true, redirectUrl: callback.toString() });
+        }
         const alreadyGranted = await this.oauth.hasActiveGrant(clientId, user.localId, app.scopes);
         if (!alreadyGranted && body.approved !== true) {
             return createJsonResponse({
