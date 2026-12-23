@@ -89,6 +89,7 @@ export default {
 			const github = new GitHubService(env.GITHUB_TOKEN);
 			const firebase = new FirebaseService(env.FIREBASE_API_KEY);
 			const members = new MemberRepository(env.DB);
+			const accounts = new AccountRepository(env.DB);
 			const switchbot = new SwitchBotService(env.SWBOT_TOKEN, env.SWBOT_CLIENT_SECRET);
 			const privatePosts = new PrivatePostRepository(env.DB);
 			
