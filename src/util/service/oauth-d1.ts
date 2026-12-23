@@ -201,12 +201,24 @@ export class OAuthService {
         clientId: string;
         firebaseUid: string;
         email: string;
+        studentId?: string;
         scopes: string[];
     }): Promise<void> {
         const now = new Date().toISOString();
         await this.db.prepare(
-            "INSERT INTO oauth_grants (client_id, firebase_uid, email, scopes, granted_at, revoked_at) VALUES (?, ?, ?, ?, ?, NULL) ON CONFLICT(client_id, firebase_uid) DO UPDATE SET email = excluded.email, scopes = excluded.scopes, granted_at = excluded.granted_at, revoked_at = NULL"
-        ).bind(input.clientId, input.firebaseUid, input.email.toLowerCase(), JSON.stringify(input.scopes), now).run();
+            `INSERT INTO oauth_grants
+             (client_id, firebase_uid, email, student_id, scopes, granted_at, revoked_at)
+             VALUES (?, ?, ?, ?, ?, ?, NULL)
+             ON CONFLICT(client_id, firebase_uid) DO UPDATE SET
+                email = excluded.email,
+                student_id = excluded.student_id,
+                scopes = excluded.scopes,
+                granted_at = excluded.granted_at,
+                revoked_at = NULL`
+        ).bind(
+            input.clientId, input.firebaseUid, input.email.toLowerCase(),
+            input.studentId ?? "", JSON.stringify(input.scopes), now
+        ).run();
     }
 
     async issueAuthorizationCode(input: {
@@ -389,14 +401,20 @@ export class OAuthService {
         };
     }
 
-    async listConnectedApps(firebaseUid: string, email?: string): Promise<ConnectedAppRow[]> {
+    async listConnectedApps(firebaseUid: string, email?: string, studentId?: string): Promise<ConnectedAppRow[]> {
         const normalizedEmail = email?.trim().toLowerCase() ?? "";
+        const normalizedStudentId = studentId?.trim().replace(/^s/i, "").toUpperCase() ?? "";
         const { results } = await this.db.prepare(
             `SELECT a.client_id, a.name, a.description, g.scopes, g.granted_at, g.revoked_at
              FROM oauth_grants g INNER JOIN oauth_apps a ON a.client_id = g.client_id
-             WHERE g.firebase_uid = ? OR (? <> '' AND lower(g.email) = ?)
+             WHERE g.firebase_uid = ?
+                OR (? <> '' AND lower(g.email) = ?)
+                OR (? <> '' AND upper(ltrim(g.student_id, 'sS')) = ?)
              ORDER BY g.granted_at DESC`
-        ).bind(firebaseUid, normalizedEmail, normalizedEmail).all<ConnectedAppRow>();
+        ).bind(
+            firebaseUid, normalizedEmail, normalizedEmail,
+            normalizedStudentId, normalizedStudentId
+        ).all<ConnectedAppRow>();
         const unique = new Map<string, ConnectedAppRow>();
         for (const app of results) {
             const previous = unique.get(app.client_id);
@@ -408,30 +426,31 @@ export class OAuthService {
         return [...unique.values()];
     }
 
-    async revokeGrant(firebaseUid: string, clientId: string, email?: string): Promise<void> {
+    async revokeGrant(firebaseUid: string, clientId: string, email?: string, studentId?: string): Promise<void> {
         const now = new Date().toISOString();
         const normalizedEmail = email?.trim().toLowerCase() ?? "";
+        const normalizedStudentId = studentId?.trim().replace(/^s/i, "").toUpperCase() ?? "";
         await this.db.batch([
             this.db.prepare(
                 `UPDATE oauth_grants SET revoked_at = ?
                  WHERE client_id = ? AND revoked_at IS NULL
-                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))`
-            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?) OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))`
+            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail, normalizedStudentId, normalizedStudentId),
             this.db.prepare(
                 `UPDATE oauth_authorization_codes SET consumed_at = ?
                  WHERE client_id = ? AND consumed_at IS NULL
-                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))`
-            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?) OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))`
+            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail, normalizedStudentId, normalizedStudentId),
             this.db.prepare(
                 `UPDATE oauth_consent_requests SET consumed_at = ?
                  WHERE client_id = ? AND consumed_at IS NULL
-                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))`
-            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?) OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))`
+            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail, normalizedStudentId, normalizedStudentId),
             this.db.prepare(
                 `UPDATE oauth_access_tokens SET revoked_at = ?
                  WHERE client_id = ? AND revoked_at IS NULL
-                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?))`
-            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail),
+                   AND (firebase_uid = ? OR (? <> '' AND lower(email) = ?) OR (? <> '' AND upper(ltrim(student_id, 'sS')) = ?))`
+            ).bind(now, clientId, firebaseUid, normalizedEmail, normalizedEmail, normalizedStudentId, normalizedStudentId),
             this.db.prepare(
                 `UPDATE oauth_refresh_tokens SET revoked_at = ?
                  WHERE client_id = ? AND revoked_at IS NULL
@@ -547,8 +566,10 @@ export class OAuthService {
         const existingGrant = await this.db.prepare(
             `SELECT firebase_uid, scopes FROM oauth_grants
              WHERE client_id = ? AND revoked_at IS NULL
-               AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1`
-        ).bind(input.clientId, member.localId, member.email).first<{ firebase_uid: string; scopes: string }>();
+               AND (firebase_uid = ? OR lower(email) = ? OR upper(ltrim(student_id, 'sS')) = ?)
+             LIMIT 1`
+        ).bind(input.clientId, member.localId, member.email, member.studentId.replace(/^s/i, "").toUpperCase())
+            .first<{ firebase_uid: string; scopes: string }>();
         if (existingGrant && safeJsonArray(existingGrant.scopes).includes("api")) {
             const code = await this.issueAuthorizationCode({
                 clientId: input.clientId,
@@ -623,6 +644,7 @@ export class OAuthService {
                 clientId: row.client_id,
                 firebaseUid: row.firebase_uid,
                 email: row.email,
+                studentId: row.student_id,
                 scopes: safeJsonArray(row.scopes)
             });
             const code = await this.issueAuthorizationCode({
@@ -657,11 +679,14 @@ export class OAuthService {
     }) {
         await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
+        const normalizedStudentId = member.studentId.replace(/^s/i, "").toUpperCase();
         const grant = await this.db.prepare(
             `SELECT firebase_uid, scopes FROM oauth_grants
              WHERE client_id = ? AND revoked_at IS NULL
-               AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1`
-        ).bind(input.clientId, member.localId, member.email).first<{ firebase_uid: string; scopes: string }>();
+               AND (firebase_uid = ? OR lower(email) = ? OR upper(ltrim(student_id, 'sS')) = ?)
+             LIMIT 1`
+        ).bind(input.clientId, member.localId, member.email, normalizedStudentId)
+            .first<{ firebase_uid: string; scopes: string }>();
         const scopes = grant ? safeJsonArray(grant.scopes) : [];
         if (!grant || !scopes.includes("api"))
             throw HttpError.createForbidden("Kansuke has not been authorized by this web-api member");
@@ -678,11 +703,14 @@ export class OAuthService {
     }) {
         await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
+        const normalizedStudentId = member.studentId.replace(/^s/i, "").toUpperCase();
         const grant = await this.db.prepare(
             `SELECT 1 AS active FROM oauth_grants
              WHERE client_id = ? AND revoked_at IS NULL
-               AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1`
-        ).bind(input.clientId, member.localId, member.email).first<{ active: number }>();
+               AND (firebase_uid = ? OR lower(email) = ? OR upper(ltrim(student_id, 'sS')) = ?)
+             LIMIT 1`
+        ).bind(input.clientId, member.localId, member.email, normalizedStudentId)
+            .first<{ active: number }>();
         const app = await this.getActiveApp(input.clientId);
         return { connected: !!grant, email: member.email, studentId: member.studentId, appName: app?.name ?? "" };
     }
@@ -692,7 +720,7 @@ export class OAuthService {
     }) {
         await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
-        await this.revokeGrant(member.localId, input.clientId, member.email);
+        await this.revokeGrant(member.localId, input.clientId, member.email, member.studentId);
         return { connected: false };
     }
 
