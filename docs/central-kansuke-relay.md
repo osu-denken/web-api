@@ -5,10 +5,10 @@ Central Kansuke はローカルで動作し、外部から受信接続を受け�
 ## 初回セットアップ（web-api管理者）
 
 1. Central Kansukeを動かすPCで `python -c "import secrets; print(secrets.token_urlsafe(48))"` を実行し、長いランダムトークンを生成する。値はパスワードと同じ秘密情報として扱う。
-2. web-apiリポジトリのルートで `pnpm install` を実行し、Cloudflareにログインする（初回のみ `pnpm exec wrangler login`）。
-3. `pnpm exec wrangler secret put CENTRAL_KANSUKE_AGENT_TOKEN` を実行し、手順1のトークンを入力する。`wrangler.jsonc` やGitには保存しない。
-4. `pnpm exec wrangler d1 migrations apply members --remote` で本番D1 `members` にマイグレーションを適用する。
-5. `pnpm deploy` でWorkerをデプロイする。
+2. web-apiリポジトリのルートで `npm ci` を実行し、Cloudflareにログインする（初回のみ `npx wrangler login`）。
+3. `npx wrangler secret put CENTRAL_KANSUKE_AGENT_TOKEN` を実行し、手順1のトークンを入力する。`wrangler.jsonc` やGitには保存しない。
+4. `npx wrangler d1 migrations apply members --remote` で本番D1 `members` にマイグレーションを適用する。
+5. `npm run deploy` でWorkerをデプロイする。
 6. Central Kansukeの `core/.env` に `KANSUKE_WEB_API_URL=https://api.osu-denken.net` と `KANSUKE_WEB_API_AGENT_TOKEN=<同じトークン>` を設定し、Central Kansukeを再起動する。
 
 ローカル側の詳細な手順・起動ログ・トラブルシューティングは [Central Kansuke側の設定ガイド](https://github.com/osu-denken/central_kansuke/blob/main/docs/web-api-agent.md) を参照。
