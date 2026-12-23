@@ -391,7 +391,7 @@ export class OAuthController extends IController {
         const body = await this.readKansukeClientBody();
         const result = await this.oauth.kansukeGrantStatus({
             clientId: body.client_id!, clientSecret: body.client_secret!,
-            email: body.email!, studentId: body.student_id
+            email: body.email ?? "", studentId: body.student_id
         });
         return createJsonResponse({ success: true, ...result });
     }
@@ -401,7 +401,7 @@ export class OAuthController extends IController {
         const body = await this.readKansukeClientBody();
         const result = await this.oauth.revokeKansukeUser({
             clientId: body.client_id!, clientSecret: body.client_secret!,
-            email: body.email!, studentId: body.student_id
+            email: body.email ?? "", studentId: body.student_id
         });
         return createJsonResponse({ success: true, ...result });
     }
