@@ -447,7 +447,7 @@ export class OAuthService {
     private async resolveKansukeMember(email: string, studentId?: string) {
         const normalizedEmail = email.trim().toLowerCase();
         const normalizedStudentId = studentId?.trim().replace(/^s/i, "").toUpperCase() ?? "";
-        const validEmail = /^[^\\s@]+@ge\\.osaka-sandai\\.ac\\.jp$/.test(normalizedEmail);
+        const validEmail = /^[^\s@]+@ge\.osaka-sandai\.ac\.jp$/.test(normalizedEmail);
         if (!validEmail && !normalizedStudentId)
             throw HttpError.createForbidden("A verified university email address or student ID is required");
 
