@@ -1,5 +1,5 @@
 import { HttpError } from "../util/HttpError";
-import { normalizeStudentEmail } from "../util/member";
+import { normalizeLoginEmail } from "../util/member";
 import { MfaService } from "../util/service/mfa";
 import { RateLimiter, RATE_LIMITS } from "../util/service/rate-limit";
 import { RegistrationService, RegisterBody } from "../util/service/registration";
@@ -81,14 +81,7 @@ export class UserController extends IController {
     }
 
     private normalizeEmail(email: string): string {
-        const normalized = email.trim().toLowerCase();
-        // 学籍番号形式は従来どおり補正し、それ以外の招待メールはそのまま扱う
-        try {
-            return normalizeStudentEmail(normalized, this.env.ALLOWED_EMAIL_DOMAIN);
-        } catch (error) {
-            if (normalized.includes("@")) return normalized;
-            throw error;
-        }
+        return normalizeLoginEmail(email, this.env.ALLOWED_EMAIL_DOMAIN);
     }
 
     /**
