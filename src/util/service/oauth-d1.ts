@@ -195,6 +195,25 @@ export class OAuthService {
         return code;
     }
 
+    private async issueAccessToken(input: {
+        clientId: string; firebaseUid: string; email: string; scopes: string[];
+    }) {
+        const accessToken = randomToken("wapi_at_");
+        await this.db.prepare(
+            "INSERT INTO oauth_access_tokens (token_hash, family_id, client_id, firebase_uid, email, scopes, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind(
+            await sha256(accessToken), randomToken("wapi_family_"), input.clientId,
+            input.firebaseUid, input.email.toLowerCase(), JSON.stringify(input.scopes),
+            isoAfter(ACCESS_TOKEN_TTL_SECONDS)
+        ).run();
+        return {
+            access_token: accessToken,
+            token_type: "Bearer",
+            expires_in: ACCESS_TOKEN_TTL_SECONDS,
+            scope: input.scopes.join(" ")
+        };
+    }
+
     private async issueTokenPair(input: {
         clientId: string;
         firebaseUid: string;
@@ -403,7 +422,7 @@ export class OAuthService {
         const member = await this.resolveKansukeMember(input.email, input.studentId);
         if (!await this.hasActiveGrant(input.clientId, member.localId, ["api"]))
             throw HttpError.createForbidden("Kansuke has not been authorized by this user");
-        return await this.issueTokenPair({
+        return await this.issueAccessToken({
             clientId: input.clientId,
             firebaseUid: member.localId,
             email: member.email,
