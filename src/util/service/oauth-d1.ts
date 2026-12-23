@@ -218,13 +218,23 @@ export class OAuthService {
                 new Date(Math.min(Date.now() + REFRESH_TOKEN_TTL_SECONDS * 1000, Date.parse(familyExpiresAt))).toISOString(),
                 familyExpiresAt)
         ]);
+        const memberByUid = await this.db.prepare(
+            "SELECT student_id FROM members WHERE local_id = ? LIMIT 1"
+        ).bind(input.firebaseUid).first<{ student_id: string }>();
+        const member = memberByUid ?? await this.db.prepare(
+            "SELECT student_id FROM members WHERE lower(email) = ? LIMIT 1"
+        ).bind(input.email.toLowerCase()).first<{ student_id: string }>();
+
         return {
             access_token: accessToken,
             token_type: "Bearer",
             expires_in: ACCESS_TOKEN_TTL_SECONDS,
             refresh_token: refreshToken,
             scope: input.scopes.join(" "),
-            user: { email: input.email.toLowerCase() }
+            user: {
+                email: input.email.toLowerCase(),
+                ...(member?.student_id ? { studentId: member.student_id } : {})
+            }
         };
     }
 
