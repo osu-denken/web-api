@@ -325,6 +325,10 @@ export class OAuthController extends IController {
                 status: auth.member.status,
                 roleBits: auth.member.roleBits,
                 permissions: auth.permissions,
+                permissionNames: Object.entries(Permission)
+                    .filter(([key, value]) => Number.isNaN(Number(key)) && typeof value === "number" &&
+                        value !== 0 && (auth.permissions & value) === value)
+                    .map(([key]) => key),
                 accountOnly: Boolean(auth.accountOnly)
             }
         });
