@@ -6,6 +6,7 @@ import { FirebaseService, FirebaseUser } from "../util/service/firebase";
 import { GitHubService } from "../util/service/github";
 import { MemberRepository } from "../util/service/members-d1";
 import { PrivatePostRepository } from "../util/service/private-posts-d1";
+import { OAuthService } from "../util/service/oauth-d1";
 import { SwitchBotService } from "../util/service/swbot";
 
 /**
@@ -94,6 +95,15 @@ export abstract class IController {
     protected async checkAuth(): Promise<FirebaseUser> {
         if (!this.authorization) throw HttpError.createUnauthorizedHeaderRequired();
         if (!this.firebase) throw HttpError.createInternalServerError("Firebase service not initialized");
+
+        if (this.authorization.startsWith("wapi_at_")) {
+            if (!this.env?.DB) throw HttpError.createInternalServerError("Database not initialized");
+            const user = await new OAuthService(this.env.DB).verifyAccessToken(this.authorization);
+            if (!user) throw HttpError.createUnauthorized("OAuth access token is invalid, expired, or revoked");
+            if (!user.oauthScopes.includes("api"))
+                throw HttpError.createForbidden("OAuth token does not include the api scope");
+            return user;
+        }
 
         return await this.firebase.verifyIdToken(this.authorization);
     }

@@ -21,6 +21,7 @@ import { LogController } from "./control/LogController";
 import { GitHubController } from "./control/GitHubController";
 import { AccountRepository } from "./util/service/accounts-d1";
 import { AccountController } from "./control/AccountController";
+import { OAuthController } from "./control/OAuthController";
 
 type ControllerFactory = (path: string[]) => IController;
 
@@ -36,6 +37,7 @@ const routes: Record<string, ControllerFactory> = {
   "switchbot": (path) => new SwitchBotController(path),
   "members": (path) => new MemberController(path),
   "accounts": (path) => new AccountController(path),
+  "oauth": (path) => new OAuthController(path),
   "terminal": (path) => new TerminalController(path),
   "private-posts": (path) => new PrivatePostController(path),
   "site-pages": (path) => new SitePageController(path),
@@ -43,6 +45,7 @@ const routes: Record<string, ControllerFactory> = {
   "v1/terminal": (path) => new TerminalController(path),
   "v1/ping" : (path) => new PingController(path),
   "v1/user": (path) => new UserController(path),
+  "v1/oauth": (path) => new OAuthController(path),
   "v1/blog": (path) => new BlogController(path),
   "v1/invite": (path) => new InviteController(path),
   "v1/image": (path) => new ImageController(path),
