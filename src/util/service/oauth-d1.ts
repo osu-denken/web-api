@@ -174,6 +174,37 @@ export class OAuthService {
         }));
     }
 
+    async listAdminGrants(clientId?: string) {
+        const query = `SELECT g.client_id, a.name AS app_name, a.status AS app_status,
+                g.firebase_uid, g.email, g.student_id, g.scopes, g.granted_at, g.revoked_at
+            FROM oauth_grants g
+            INNER JOIN oauth_apps a ON a.client_id = g.client_id
+            WHERE (? IS NULL OR g.client_id = ?)
+            ORDER BY g.granted_at DESC LIMIT 500`;
+        const { results } = await this.db.prepare(query).bind(clientId ?? null, clientId ?? null).all<any>();
+        return results.map(row => ({
+            clientId: row.client_id, appName: row.app_name, appStatus: row.app_status,
+            firebaseUid: row.firebase_uid, email: row.email, studentId: row.student_id,
+            scopes: safeJsonArray(row.scopes), grantedAt: row.granted_at, revokedAt: row.revoked_at
+        }));
+    }
+
+    async revokeAdminGrant(clientId: string, firebaseUid: string): Promise<void> {
+        const now = new Date().toISOString();
+        await this.db.batch([
+            this.db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE client_id = ? AND firebase_uid = ? AND revoked_at IS NULL")
+                .bind(now, clientId, firebaseUid),
+            this.db.prepare("UPDATE oauth_authorization_codes SET consumed_at = ? WHERE client_id = ? AND firebase_uid = ? AND consumed_at IS NULL")
+                .bind(now, clientId, firebaseUid),
+            this.db.prepare("UPDATE oauth_consent_requests SET consumed_at = ? WHERE client_id = ? AND firebase_uid = ? AND consumed_at IS NULL")
+                .bind(now, clientId, firebaseUid),
+            this.db.prepare("UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND firebase_uid = ? AND revoked_at IS NULL")
+                .bind(now, clientId, firebaseUid),
+            this.db.prepare("UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND firebase_uid = ? AND revoked_at IS NULL")
+                .bind(now, clientId, firebaseUid)
+        ]);
+    }
+
     async getActiveApp(clientId: string): Promise<OAuthAppRow | null> {
         return await this.db.prepare(
             "SELECT * FROM oauth_apps WHERE client_id = ? AND status = 'active'"
