@@ -161,9 +161,12 @@ export class CentralKansukeController extends IController {
 
         let body: AgentResultBody;
         try {
-            body = await this.request!.json() as AgentResultBody;
+            const parsed: unknown = await this.request!.json();
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+                throw new Error("Request body must be an object");
+            body = parsed as AgentResultBody;
         } catch {
-            throw HttpError.createBadRequest("A valid JSON request body is required");
+            throw HttpError.createBadRequest("A valid JSON object request body is required");
         }
         if (body.status !== "completed" && body.status !== "failed")
             throw HttpError.createBadRequest("status must be completed or failed");
