@@ -379,12 +379,11 @@ export class OAuthController extends IController {
         if (!body.client_id || !body.client_secret)
             throw HttpError.createBadRequest("client_id and client_secret are required");
 
-        let result;
         if (body.grant_type !== "authorization_code")
             throw HttpError.createBadRequest("Kansuke token endpoint only supports authorization_code");
         if (!body.code || !body.redirect_uri || !body.code_verifier)
             throw HttpError.createBadRequest("code, redirect_uri and code_verifier are required");
-        result = await this.oauth.exchangeKansukeAuthorizationCode({
+        const result = await this.oauth.exchangeKansukeAuthorizationCode({
             clientId: body.client_id,
             clientSecret: body.client_secret,
             code: body.code,
