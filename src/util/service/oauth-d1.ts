@@ -492,10 +492,13 @@ export class OAuthService {
             throw HttpError.createBadRequest("Invalid PKCE code_challenge");
 
         const scopes = ["api"];
-        if (await this.hasActiveGrant(input.clientId, member.localId, scopes)) {
+        const existingGrant = await this.db.prepare(
+            "SELECT firebase_uid, scopes FROM oauth_grants WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1"
+        ).bind(input.clientId, member.localId, member.email).first<{ firebase_uid: string; scopes: string }>();
+        if (existingGrant && safeJsonArray(existingGrant.scopes).includes("api")) {
             const code = await this.issueAuthorizationCode({
                 clientId: input.clientId,
-                firebaseUid: member.localId,
+                firebaseUid: existingGrant.firebase_uid,
                 email: member.email,
                 redirectUri: input.redirectUri,
                 scopes,
@@ -597,13 +600,17 @@ export class OAuthService {
     }) {
         await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
-        if (!await this.hasActiveGrant(input.clientId, member.localId, ["api"]))
-            throw HttpError.createForbidden("Kansuke has not been authorized by this user");
+        const grant = await this.db.prepare(
+            "SELECT firebase_uid, scopes FROM oauth_grants WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1"
+        ).bind(input.clientId, member.localId, member.email).first<{ firebase_uid: string; scopes: string }>();
+        const scopes = grant ? safeJsonArray(grant.scopes) : [];
+        if (!grant || !scopes.includes("api"))
+            throw HttpError.createForbidden("Kansuke has not been authorized by this web-api member");
         return await this.issueAccessToken({
             clientId: input.clientId,
-            firebaseUid: member.localId,
+            firebaseUid: grant.firebase_uid,
             email: member.email,
-            scopes: ["api"]
+            scopes
         });
     }
 
@@ -612,9 +619,11 @@ export class OAuthService {
     }) {
         await this.authenticateKansukeClient(input.clientId, input.clientSecret);
         const member = await this.resolveKansukeMember(input.email, input.studentId);
-        const connected = await this.hasActiveGrant(input.clientId, member.localId, ["api"]);
+        const grant = await this.db.prepare(
+            "SELECT 1 AS active FROM oauth_grants WHERE client_id = ? AND revoked_at IS NULL AND (firebase_uid = ? OR lower(email) = ?) LIMIT 1"
+        ).bind(input.clientId, member.localId, member.email).first<{ active: number }>();
         const app = await this.getActiveApp(input.clientId);
-        return { connected, email: member.email, studentId: member.studentId, appName: app?.name ?? "" };
+        return { connected: !!grant, email: member.email, studentId: member.studentId, appName: app?.name ?? "" };
     }
 
     async revokeKansukeUser(input: {
