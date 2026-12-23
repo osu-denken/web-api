@@ -42,6 +42,7 @@ export class OAuthController extends IController {
             case "authorize": return await this.authorize();
             case "token": return await this.token();
             case "revoke": return await this.revoke();
+            case "disconnect": return await this.disconnectClientGrant();
             case "connected-apps":
                 switch (this.path[2]) {
                     case "list": return await this.listConnectedApps();
@@ -230,6 +231,18 @@ export class OAuthController extends IController {
                 "Access-Control-Allow-Origin": "*"
             }
         });
+    }
+
+    /** Client can revoke only its own user's grant (e.g. when the user disconnects in Kansuke). */
+    private async disconnectClientGrant() {
+        if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        const body = await this.readJson<{ client_id?: string; client_secret?: string; email?: string }>();
+        if (!body.client_id || !body.client_secret || !body.email)
+            throw HttpError.createBadRequest("client_id, client_secret and email are required");
+        await this.oauth.revokeClientGrant({
+            clientId: body.client_id, clientSecret: body.client_secret, email: body.email
+        });
+        return createJsonResponse({ success: true });
     }
 
     private async revoke() {
