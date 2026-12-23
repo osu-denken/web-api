@@ -1,3 +1,7 @@
+-- Preserve student-ID matching for Kansuke and the portal's Connected Apps view.
+ALTER TABLE oauth_grants ADD COLUMN student_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_client_student_id ON oauth_grants(client_id, student_id);
+
 -- Pending, one-time consent requests created by a trusted server-side OAuth client.
 CREATE TABLE IF NOT EXISTS oauth_consent_requests (
     request_hash    TEXT PRIMARY KEY,
