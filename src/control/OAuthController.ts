@@ -427,7 +427,8 @@ export class OAuthController extends IController {
     private async listConnectedApps() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         const user = await this.requireFirebaseUser();
-        const apps = await this.oauth.listConnectedApps(user.localId, user.email);
+        const auth = await this.resolveAuth();
+        const apps = await this.oauth.listConnectedApps(user.localId, user.email, auth.member.studentId);
         return createJsonResponse({
             success: true,
             apps: apps.map(app => ({
@@ -446,7 +447,7 @@ export class OAuthController extends IController {
         const user = await this.requireFirebaseUser();
         const { clientId } = await this.readJson<{ clientId?: string }>();
         if (!clientId) throw HttpError.createBadRequest("clientId is required");
-        await this.oauth.revokeGrant(user.localId, clientId, user.email);
+        await this.oauth.revokeGrant(user.localId, clientId, user.email, auth.member.studentId);
         return createJsonResponse({ success: true });
     }
 }
