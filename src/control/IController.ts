@@ -15,13 +15,15 @@ export interface AuthContext {
     user: FirebaseUser;
     member: Member;
     permissions: Permission;
+    accountOnly?: boolean;
 }
 
 export abstract class IController {
     public path: string[];
     public firebase: FirebaseService | null = null;
     public github: GitHubService | null = null;
-    public members: MemberRepository | null = null;\n    public accounts: AccountRepository | null = null;
+    public members: MemberRepository | null = null;
+    public accounts: AccountRepository | null = null;
     public switchbot: SwitchBotService | null = null;
     public privatePosts: PrivatePostRepository | null = null;
 
@@ -56,7 +58,8 @@ export abstract class IController {
     public setServices(firebase: FirebaseService | null, github: GitHubService | null, members: MemberRepository | null, switchbot: SwitchBotService | null = null, privatePosts: PrivatePostRepository | null = null, accounts: AccountRepository | null = null) {
         this.firebase = firebase;
         this.github = github;
-        this.members = members;\n        this.accounts = accounts;
+        this.members = members;
+        this.accounts = accounts;
         this.switchbot = switchbot;
         this.privatePosts = privatePosts;
     }
@@ -104,9 +107,6 @@ export abstract class IController {
 
         const user = await this.checkAuth();
         if (!user.email) throw HttpError.createUnauthorized("Email is required for permission check");
-        if (!user.email.endsWith(this.env.ALLOWED_EMAIL_DOMAIN))
-            throw HttpError.createBadRequest(`Email must be from ${this.env.ALLOWED_EMAIL_DOMAIN} domain`);
-
         // 紐づけ済みなら local_id で引く。名簿側のメールアドレスを変えても追随できる
         const member = await this.members.findByLocalId(user.localId)
             ?? await this.members.findByEmail(user.email);
