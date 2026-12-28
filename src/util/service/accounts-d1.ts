@@ -18,6 +18,7 @@ export interface AccountInvite {
     permBits: number;
     createdBy: string;
     expiresAt: string;
+    createdAt: string;
 }
 
 interface AccountRow {
@@ -38,6 +39,7 @@ interface InviteRow {
     perm_bits: number;
     created_by: string;
     expires_at: string;
+    created_at: string;
 }
 
 const toAccount = (row: AccountRow): Account => ({
@@ -79,9 +81,32 @@ export class AccountRepository {
         return results.map(toAccount);
     }
 
+    /** 有効期限内で未受諾の招待を管理画面向けに一覧する。トークンのハッシュは返さない。 */
+    public async listPendingInvites(): Promise<AccountInvite[]> {
+        const now = new Date().toISOString();
+        const { results } = await this.db.prepare(
+            "SELECT id, email, name, perm_bits, created_by, created_at, expires_at FROM account_invites WHERE accepted_at IS NULL AND expires_at > ? ORDER BY created_at DESC, id DESC"
+        ).bind(now).all<InviteRow>();
+        return results.map(row => ({
+            id: row.id, email: row.email, name: row.name, permBits: row.perm_bits,
+            createdBy: row.created_by, createdAt: row.created_at, expiresAt: row.expires_at
+        }));
+    }
+
+    /** 同じメールアドレスに対する有効な未受諾招待を確認する。 */
+    public async findPendingInviteByEmail(email: string): Promise<AccountInvite | null> {
+        const row = await this.db.prepare(
+            "SELECT id, email, name, perm_bits, created_by, created_at, expires_at FROM account_invites WHERE email = ? COLLATE NOCASE AND accepted_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1"
+        ).bind(email.trim().toLowerCase(), new Date().toISOString()).first<InviteRow>();
+        return row ? {
+            id: row.id, email: row.email, name: row.name, permBits: row.perm_bits,
+            createdBy: row.created_by, createdAt: row.created_at, expiresAt: row.expires_at
+        } : null;
+    }
+
     public async findInvite(tokenHash: string): Promise<AccountInvite | null> {
         const row = await this.db.prepare(
-            "SELECT id, email, name, perm_bits, created_by, expires_at FROM account_invites WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > ?"
+            "SELECT id, email, name, perm_bits, created_by, created_at, expires_at FROM account_invites WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > ?"
         ).bind(tokenHash, new Date().toISOString()).first<InviteRow>();
         return row ? {
             id: row.id,
@@ -89,6 +114,7 @@ export class AccountRepository {
             name: row.name,
             permBits: row.perm_bits,
             createdBy: row.created_by,
+            createdAt: row.created_at,
             expiresAt: row.expires_at
         } : null;
     }
@@ -145,7 +171,9 @@ export class AccountRepository {
             .bind(...values, id).run();
     }
 
-    public async deleteInvite(id: number): Promise<void> {
-        await this.db.prepare("DELETE FROM account_invites WHERE id = ? AND accepted_at IS NULL").bind(id).run();
+    public async deleteInvite(id: number): Promise<boolean> {
+        const result = await this.db.prepare("DELETE FROM account_invites WHERE id = ? AND accepted_at IS NULL")
+            .bind(id).run();
+        return Boolean(result.meta.changes);
     }
 }
