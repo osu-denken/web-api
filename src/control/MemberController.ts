@@ -137,7 +137,7 @@ export class MemberController extends IController {
             throw HttpError.createBadRequest("This email is already registered");
 
         const joinDate = body.joinDate?.trim() || new Date().toISOString().slice(0, 10);
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(joinDate))
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(joinDate))
             throw HttpError.createBadRequest("joinDate must be YYYY-MM-DD");
 
         const id = await this.repository.createActive({
