@@ -393,6 +393,7 @@ Firebase Authentication を利用したユーザー管理 API である。ユー
 
 - `GET /v1/knowledge/list?path=wiki` … ディレクトリ内の Markdown とサブディレクトリを一覧する。 `KnowledgeView` 権限が必要。
 - `GET /v1/knowledge/get?path=wiki/...` … Markdown 本文と SHA を取得する。 `KnowledgeView` 権限が必要。
+- `GET /v1/knowledge/search?q=...` … GitHub Code Search で Markdown の全文検索を行う。 `KnowledgeView` 権限が必要。
 - `POST /v1/knowledge/create` … 新規 Markdown を作成する。 `KnowledgeView` と `KnowledgeEdit` 権限が必要。
 - `POST /v1/knowledge/update` … SHA を指定して Markdown を更新する。 `KnowledgeView` と `KnowledgeEdit` 権限が必要。
 
