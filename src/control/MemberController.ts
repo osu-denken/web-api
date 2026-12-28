@@ -133,8 +133,8 @@ export class MemberController extends IController {
         const email = normalizeStudentEmail(studentId, this.env.ALLOWED_EMAIL_DOMAIN);
         if (await this.repository.findByStudentId(studentId))
             throw HttpError.createBadRequest("This student ID is already registered");
-        if (await this.repository.findByEmail(email))
-            throw HttpError.createBadRequest("This email is already registered");
+        if (await this.repository.findByEmail(email) || await this.accounts?.findByEmail(email))
+            throw HttpError.createBadRequest("This email is already registered to a member or external account");
 
         const joinDate = body.joinDate?.trim() || new Date().toISOString().slice(0, 10);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(joinDate))
