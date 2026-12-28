@@ -1,0 +1,123 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { env } from "cloudflare:test";
+import { AccountRepository } from "../src/util/service/accounts-d1";
+import { MemberRepository } from "../src/util/service/members-d1";
+import { Role } from "../src/util/permission";
+
+const APPROVER_ID = "s99z900";
+const TARGET_IDS = ["s99z901", "s99z902", "s99z903", "s99z904", "s99z905", "s99z906"];
+const DOMAIN = "ge.osaka-sandai.ac.jp";
+const emailFor = (studentId: string) => `${studentId}@${DOMAIN}`;
+
+const members = new MemberRepository(env.DB);
+const accounts = new AccountRepository(env.DB);
+
+const createAccountInvite = (studentId: string) => accounts.createInvite({
+    tokenHash: `test-hash-${studentId}`,
+    email: emailFor(studentId),
+    name: "Test invite",
+    permBits: 0,
+    createdBy: "test-admin",
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString()
+});
+
+beforeEach(async () => {
+    const emails = [APPROVER_ID, ...TARGET_IDS].map(emailFor);
+    const placeholders = emails.map(() => "?").join(", ");
+
+    await env.DB.prepare(`DELETE FROM account_invites WHERE email IN (${placeholders})`).bind(...emails).run();
+    await env.DB.prepare(`DELETE FROM accounts WHERE email IN (${placeholders})`).bind(...emails).run();
+    await env.DB.prepare(
+        `DELETE FROM members WHERE student_id IN (${TARGET_IDS.map(() => "?").join(", ")})`
+    ).bind(...TARGET_IDS).run();
+    await env.DB.prepare("DELETE FROM members WHERE student_id = ?").bind(APPROVER_ID).run();
+
+    await env.DB.prepare(
+        `INSERT INTO members (student_id, email, name, status, role_bits, perm_bits, custom_data)
+         VALUES (?, ?, ?, 'active', ?, 0, '{}')`
+    ).bind(APPROVER_ID, emailFor(APPROVER_ID), "Test approver", Role.Leader).run();
+});
+
+describe("member and external-account repository boundaries", () => {
+    it("creates a roster member without linking a Firebase account", async () => {
+        const id = await members.createActive({
+            studentId: TARGET_IDS[0],
+            email: emailFor(TARGET_IDS[0]),
+            name: "Test member",
+            furigana: "てすと",
+            approvedBy: (await members.findByStudentId(APPROVER_ID))!.id,
+            joinDate: "2026-04-01"
+        });
+
+        const created = await members.requireById(id);
+        expect(created.studentId).toBe("99Z901");
+        expect(created.email).toBe(emailFor(TARGET_IDS[0]));
+        expect(created.status).toBe("active");
+        expect(created.roleBits).toBe(Role.Member);
+        expect(created.localId).toBeNull();
+        expect(created.approvedBy).not.toBeNull();
+    });
+
+    it("does not create a roster member when an external account owns the email", async () => {
+        await env.DB.prepare(
+            "INSERT INTO accounts (firebase_uid, email, name, created_by) VALUES (?, ?, ?, ?)"
+        ).bind("test-firebase-uid-1", emailFor(TARGET_IDS[1]), "External account", "test-admin").run();
+
+        await expect(members.createActive({
+            studentId: TARGET_IDS[1],
+            email: emailFor(TARGET_IDS[1]),
+            name: "Collision",
+            furigana: null,
+            approvedBy: (await members.findByStudentId(APPROVER_ID))!.id,
+            joinDate: "2026-04-01"
+        })).rejects.toThrow("already assigned");
+        expect(await members.findByStudentId(TARGET_IDS[1])).toBeNull();
+    });
+
+    it("does not create a roster member while an external invitation is pending", async () => {
+        await createAccountInvite(TARGET_IDS[2]);
+
+        await expect(members.createActive({
+            studentId: TARGET_IDS[2],
+            email: emailFor(TARGET_IDS[2]),
+            name: "Collision",
+            furigana: null,
+            approvedBy: (await members.findByStudentId(APPROVER_ID))!.id,
+            joinDate: "2026-04-01"
+        })).rejects.toThrow("already assigned");
+        expect(await members.findByStudentId(TARGET_IDS[2])).toBeNull();
+    });
+
+    it("rejects external invitations for roster members, accounts, and pending invitations", async () => {
+        await members.createActive({
+            studentId: TARGET_IDS[3],
+            email: emailFor(TARGET_IDS[3]),
+            name: "Roster member",
+            furigana: null,
+            approvedBy: (await members.findByStudentId(APPROVER_ID))!.id,
+            joinDate: "2026-04-01"
+        });
+        await env.DB.prepare(
+            "INSERT INTO accounts (firebase_uid, email, name, created_by) VALUES (?, ?, ?, ?)"
+        ).bind("test-firebase-uid-2", emailFor(TARGET_IDS[4]), "Existing account", "test-admin").run();
+        await createAccountInvite(TARGET_IDS[5]);
+
+        for (const studentId of TARGET_IDS.slice(3)) {
+            await expect(createAccountInvite(studentId)).rejects.toThrow("already uses this email");
+        }
+    });
+
+    it("lists active invitations without exposing token material and cancels only pending invitations", async () => {
+        await createAccountInvite(TARGET_IDS[5]);
+
+        const invites = await accounts.listPendingInvites();
+        const invite = invites.find(item => item.email === emailFor(TARGET_IDS[5]));
+        expect(invite).toBeDefined();
+        expect(invite?.createdAt).toBeTruthy();
+        expect(invite?.expiresAt).toBeTruthy();
+        expect(invite && "tokenHash" in invite).toBe(false);
+
+        expect(await accounts.deleteInvite(invite!.id)).toBe(true);
+        expect(await accounts.deleteInvite(invite!.id)).toBe(false);
+    });
+});
