@@ -124,8 +124,12 @@ export class AccountController extends IController {
         const user = await this.checkAuth();
         if (!user.email || !user.emailVerified)
             throw HttpError.createForbidden("Verify the invited email address before accepting this invitation");
-        const { token } = await this.request.json() as { token?: string };
-        if (!token) throw HttpError.createBadRequest("token is required");
+        const rawBody = await this.request.json() as unknown;
+        if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody))
+            throw HttpError.createBadRequest("A JSON object is required");
+        const { token } = rawBody as { token?: unknown };
+        if (typeof token !== "string" || !token.trim() || token.length > 200)
+            throw HttpError.createBadRequest("A valid invitation token is required");
         const account = await this.repository.acceptInvite(await sha256(token), user.localId, user.email);
         await logInfo(this.request, this.env, "account_invite_accept",
             `Accept account invitation #${account.id} by ${user.localId}`);
@@ -186,4 +190,5 @@ export class AccountController extends IController {
         await logInfo(this.request, this.env, "account_invite_cancel",
             `Cancel account invitation #${id} by ${auth.user.localId}`);
         return createJsonResponse({ success: true });
-    }}
+    }
+}
