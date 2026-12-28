@@ -63,3 +63,18 @@ If the user has already granted access, the authorization endpoint skips the con
 - OAuth access tokens are associated with that member's existing web-api identity. Every API request still runs web-api's normal permission checks.
 - The connected-apps section in the web-api portal lists and revokes Kansuke grants by Firebase UID or verified email.
 - Revoking from either Kansuke settings or the web-api portal immediately invalidates the grant and its tokens.
+
+
+## Knowledge API
+
+Kansuke can use the same knowledge base as the member portal. Use the **current user's** Kansuke OAuth access token for every request; the server-only client secret and central agent token are not substitutes for a user's permissions.
+
+- `GET /v1/knowledge/list?path=wiki` — list Markdown files and folders.
+- `GET /v1/knowledge/search?q=...` — full-text search.
+- `GET /v1/knowledge/get?path=wiki/...` — read a Markdown document.
+- `POST /v1/knowledge/create` — create a Markdown document.
+- `POST /v1/knowledge/update` — update a document using the SHA returned by `get`.
+
+Send `Authorization: Bearer <user access token>`. The access token must include the existing `api` scope. web-api resolves the token's member and checks the current `KnowledgeView` / `KnowledgeEdit` permissions on every request. A read-only member receives `403` for create/update; an executive or a member with the individual `KnowledgeEdit` grant can write.
+
+The agent should expose these operations as user-facing knowledge tools and preserve the caller's OAuth token for the duration of the request. Never use a shared administrator token to perform edits on behalf of a member. If no user token is available, ask the user to connect Kansuke to web-api first.
