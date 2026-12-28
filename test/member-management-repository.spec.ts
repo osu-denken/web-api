@@ -154,7 +154,7 @@ describe("member and external-account repository boundaries", () => {
         ).bind("test-firebase-uid-2", emailFor(TARGET_IDS[4]), "Existing account", "test-admin").run();
         await createAccountInvite(TARGET_IDS[5]);
 
-        for (const studentId of TARGET_IDS.slice(3)) {
+        for (const studentId of TARGET_IDS.slice(3, 6)) {
             await expect(createAccountInvite(studentId)).rejects.toThrow("already uses this email");
         }
     });
@@ -191,10 +191,18 @@ describe("member and external-account repository boundaries", () => {
             approvedBy: (await members.findByStudentId(APPROVER_ID))!.id,
             joinDate: "2026-04-01"
         });
-        await createAccountInvite(studentId);
+        // 旧データや過去バージョンとの競合を再現するため、通常の招待APIを通さず
+        // 「招待発行後に同じメールが名簿へ登録された」状態をテスト用DBに作る。
+        const tokenHash = `legacy-test-hash-${studentId}`;
+        await env.DB.prepare(
+            "INSERT INTO account_invites (token_hash, email, name, perm_bits, created_by, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(
+            tokenHash, emailFor(studentId), "Legacy invitation", 0, "test-admin",
+            new Date(Date.now() + 60 * 60 * 1000).toISOString()
+        ).run();
 
         await expect(accounts.acceptInvite(
-            `test-hash-${studentId}`,
+            tokenHash,
             `firebase-${studentId}`,
             emailFor(studentId)
         )).rejects.toThrow("email belongs to a roster member");
