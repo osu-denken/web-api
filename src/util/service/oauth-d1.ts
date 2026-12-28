@@ -174,6 +174,18 @@ export class OAuthService {
         }));
     }
 
+    async updateApp(input: {
+        clientId: string;
+        name: string;
+        description: string;
+        redirectUris: string[];
+    }): Promise<void> {
+        const result = await this.db.prepare(
+            "UPDATE oauth_apps SET name = ?, description = ?, redirect_uris = ? WHERE client_id = ?"
+        ).bind(input.name, input.description, JSON.stringify(input.redirectUris), input.clientId).run();
+        if (!result.meta.changes) throw HttpError.createNotFound("OAuth application not found");
+    }
+
     async listAdminGrants(clientId?: string) {
         const query = `SELECT g.client_id, a.name AS app_name, a.status AS app_status,
                 g.firebase_uid, g.email, g.student_id, g.scopes, g.granted_at, g.revoked_at
