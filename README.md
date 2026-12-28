@@ -44,11 +44,15 @@ pnpm dev
 ```
 
 ### デプロイ
-変更を Cloudflare Workers にデプロイする。
+通常は GitHub の連携対象ブランチへ push すると、Cloudflare Git integration によって Cloudflare Workers へ自動デプロイされる。デプロイ結果は Cloudflare ダッシュボードの Worker `api` の Deployments で確認する。
+
+手動デプロイが必要な場合のみ、以下を実行する。
 
 ```bash
 pnpm deploy
 ```
+
+詳しくは [デプロイ手順](docs/deployment.md) を参照。
 
 ---
 
