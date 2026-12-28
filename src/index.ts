@@ -89,6 +89,8 @@ export default {
 
 		let authorization = request.headers.get("Authorization") ?? null;
 
+
+		if (pathname === "/") return new Response("Welcome to osu-denken web-api!", { status: 200 });
 		try {
 			// if (!env.GITHUB_TOKEN) throw new HttpError(500, "INTERNAL_SERVER_ERROR", "GITHUB_TOKEN is not set");
 			if (!env.FIREBASE_API_KEY) throw new HttpError(500, "INTERNAL_SERVER_ERROR", "FIREBASE_API_KEY is not set");
@@ -101,7 +103,6 @@ export default {
 			const switchbot = new SwitchBotService(env.SWBOT_TOKEN, env.SWBOT_CLIENT_SECRET);
 			const privatePosts = new PrivatePostRepository(env.DB);
 			
-			if (pathname === "/") return new Response("Welcome to osu-denken web-api!", { status: 200 });
 
 			if (controller) {
 				controller.setServices(firebase, github, members, switchbot, privatePosts, accounts);
