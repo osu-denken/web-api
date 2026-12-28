@@ -164,6 +164,22 @@ export class MemberRepository {
      * 本人が認証済みで登録するので、その時点で Firebase と紐づける
      * @param member 学籍番号・メールアドレス・氏名・ふりがな・電話番号・Firebase Local ID・任意項目
      */
+
+    /** 管理画面から直接追加する在籍部員。Firebase 未連携で作成する。 */
+    public async createActive(member: {
+        studentId: string; email: string; name: string; furigana: string | null;
+        approvedBy: number; joinDate: string;
+    }): Promise<number> {
+        const result = await this.db.prepare(
+            `INSERT INTO members (student_id, email, name, furigana, status, role_bits, perm_bits, join_date, approved_by, approved_at, custom_data)
+             VALUES (?, ?, ?, ?, 'active', ?, 0, ?, ?, ?, '{}')`
+        ).bind(
+            normalizeStudentId(member.studentId), member.email.toLowerCase(), member.name,
+            member.furigana, Role.Member, member.joinDate, member.approvedBy, new Date().toISOString()
+        ).run();
+        return Number(result.meta.last_row_id);
+    }
+
     public async createPreActive(
         member: Pick<Member, "studentId" | "email" | "name" | "furigana" | "tel" | "localId" | "customData">
     ): Promise<void> {
