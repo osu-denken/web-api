@@ -1,6 +1,7 @@
 import { HttpError } from "../util/HttpError";
 import { Member, MemberStatus, normalizeStudentEmail, normalizeStudentId, toAdminMember } from "../util/member";
 import { MemberUpdateService, UpdateBody } from "../util/member-update";
+import { MemberCreateService } from "../util/member-create";
 import { normalizeRoles, Permission, Role } from "../util/permission";
 import { MemberRepository } from "../util/service/members-d1";
 import { sendJoinNotification } from "../util/service/mailer";
@@ -127,53 +128,21 @@ export class MemberController extends IController {
      */
     public async create() {
         const auth = await this.checkAuthAndPermission(Permission.MemberManage);
-        const rawBody = await this.body<unknown>();
-        if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody))
-            throw HttpError.createBadRequest("A JSON object is required");
-
-        const body = rawBody as {
-            studentId?: unknown;
-            name?: unknown;
-            furigana?: unknown;
-            joinDate?: unknown;
-        };
-
-        if (typeof body.studentId !== "string" || !body.studentId.trim())
-            throw HttpError.createBadRequest("studentId is required");
-        if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 100)
-            throw HttpError.createBadRequest("name is required and must be 100 characters or fewer");
-        if (body.furigana !== undefined && body.furigana !== null &&
-            (typeof body.furigana !== "string" || body.furigana.length > 100))
-            throw HttpError.createBadRequest("furigana must be a string of 100 characters or fewer");
-        if (body.joinDate !== undefined && body.joinDate !== null && typeof body.joinDate !== "string")
-            throw HttpError.createBadRequest("joinDate must be a YYYY-MM-DD string");
-
-        const studentId = normalizeStudentId(body.studentId);
-        const email = normalizeStudentEmail(studentId, this.env.ALLOWED_EMAIL_DOMAIN);
+        const input = new MemberCreateService(this.env.ALLOWED_EMAIL_DOMAIN)
+            .build(await this.body<unknown>());
 
         // 部員・外部アカウント・未受諾招待のどれとも重複しないことを確認する
-        if (await this.repository.findByStudentId(studentId) ||
-            await this.repository.findByEmail(email) ||
-            await this.accounts?.findByEmail(email) ||
-            await this.accounts?.findPendingInviteByEmail(email))
+        if (await this.repository.findByStudentId(input.studentId) ||
+            await this.repository.findByEmail(input.email) ||
+            await this.accounts?.findByEmail(input.email) ||
+            await this.accounts?.findPendingInviteByEmail(input.email))
             throw HttpError.createBadRequest("This student ID or email is already in use");
-
-        const requestedDate = typeof body.joinDate === "string" ? body.joinDate.trim() : "";
-        const joinDate = requestedDate || new Date().toISOString().slice(0, 10);
-        const parsedDate = new Date(`${joinDate}T00:00:00.000Z`);
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(joinDate) ||
-            Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== joinDate)
-            throw HttpError.createBadRequest("joinDate must be a valid YYYY-MM-DD date");
 
         let id: number;
         try {
             id = await this.repository.createActive({
-                studentId,
-                email,
-                name: body.name.trim(),
-                furigana: typeof body.furigana === "string" ? body.furigana.trim() || null : null,
-                approvedBy: auth.member.id,
-                joinDate
+                ...input,
+                approvedBy: auth.member.id
             });
         } catch (error: any) {
             // 事前チェック後の同時登録も UNIQUE 制約で守り、利用者には重複として返す
@@ -183,7 +152,7 @@ export class MemberController extends IController {
         }
 
         await logInfo(this.request!, this.env, "member_create",
-            `Create member #${id} (${studentId}) by #${auth.member.id}`);
+            `Create member #${id} (${input.studentId}) by #${auth.member.id}`);
         return createJsonResponse({ success: true, id });
     }
 
