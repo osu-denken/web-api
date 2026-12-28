@@ -135,7 +135,7 @@ export class KnowledgeController extends IController {
         if (this.request?.method !== "GET") throw HttpError.createMethodNotAllowed("GET only");
         await this.checkAuthAndPermission(Permission.KnowledgeView);
         const path = this.requirePath(this.url?.searchParams.get("path"));
-        const response = await this.github(path);
+        const response = await this.requestGitHub(path);
         if (response.status === 404) throw HttpError.createNotFound("Knowledge file not found");
         if (!response.ok) throw new HttpError(502, "BAD_GATEWAY", `GitHub returned ${response.status}`);
         const file = await response.json() as any;
