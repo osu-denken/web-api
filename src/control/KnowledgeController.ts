@@ -26,6 +26,7 @@ export class KnowledgeController extends IController {
         switch (this.path[1]) {
             case "list": return this.list();
             case "get": return this.getFile();
+            case "search": return this.search();
             case "create": return this.writeFile(true);
             case "update": return this.writeFile(false);
         }
@@ -91,6 +92,41 @@ export class KnowledgeController extends IController {
                 size: entry.size
             }));
         const result = createJsonResponse({ success: true, path, files });
+        result.headers.set("Cache-Control", "private, no-store");
+        return result;
+    }
+
+
+    private async search() {
+        if (this.request?.method !== "GET") throw HttpError.createMethodNotAllowed("GET only");
+        await this.checkAuthAndPermission(Permission.KnowledgeView);
+        const query = (this.url?.searchParams.get("q") ?? "").trim();
+        if (query.length < 2 || query.length > 100)
+            throw HttpError.createBadRequest("q must contain between 2 and 100 characters");
+
+        const token = String(this.env?.GITHUB_TOKEN ?? "");
+        if (!token) throw HttpError.createInternalServerError("Knowledge GitHub access is not configured");
+        const searchQuery = `${query} repo:${OWNER}/${REPOSITORY} extension:md`;
+        const response = await fetch(`${API}/search/code?q=${encodeURIComponent(searchQuery)}&per_page=20`, {
+            headers: {
+                "Authorization": `Bearer ${token}`,
+                "Accept": "application/vnd.github.text-match+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "osu-denken-web-api"
+            }
+        });
+        if (!response.ok) throw new HttpError(502, "BAD_GATEWAY", `GitHub search failed (${response.status})`);
+        const data = await response.json() as any;
+        const results = (data.items ?? [])
+            .filter((item: any) => item.path === "README.md" ||
+                item.path.startsWith("wiki/") || item.path.startsWith("rule/"))
+            .map((item: any) => ({
+                name: item.name,
+                path: item.path,
+                sha: item.sha,
+                snippets: (item.text_matches ?? []).slice(0, 2).map((match: any) => match.fragment)
+            }));
+        const result = createJsonResponse({ success: true, query, results });
         result.headers.set("Cache-Control", "private, no-store");
         return result;
     }
