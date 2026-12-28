@@ -385,6 +385,25 @@ Firebase Authentication を利用したユーザー管理 API である。ユー
 
 ---
 
+### Knowledge API (`/v1/knowledge`)
+
+電子計算研究部の [knowledge リポジトリ](https://github.com/osu-denken/knowledge) を部員ポータル・カンスケから利用する API である。GitHub の書き込みトークンは Worker 側に保持し、利用者には返さない。
+
+すべての操作で認証と D1 の実効権限を検証する。ブラウザは Firebase ID Token、カンスケは既存のユーザー別 Kansuke OAuth access token（`api` scope）を利用する。サービス専用エージェントトークンだけで利用者の権限を代行することはできない。
+
+- `GET /v1/knowledge/list?path=wiki` … ディレクトリ内の Markdown とサブディレクトリを一覧する。 `KnowledgeView` 権限が必要。
+- `GET /v1/knowledge/get?path=wiki/...` … Markdown 本文と SHA を取得する。 `KnowledgeView` 権限が必要。
+- `POST /v1/knowledge/create` … 新規 Markdown を作成する。 `KnowledgeView` と `KnowledgeEdit` 権限が必要。
+- `POST /v1/knowledge/update` … SHA を指定して Markdown を更新する。 `KnowledgeView` と `KnowledgeEdit` 権限が必要。
+
+作成・更新の JSON ボディは `{ "path": "wiki/...", "content": "# ...", "sha": "..." }`。新規作成時は `sha` を省略し、更新時は取得時の `sha` を必須とする。競合した場合は `409 CONFLICT` を返すため、最新版を再取得してから編集する。
+
+アクセス可能なパスは `README.md`、`wiki/**/*.md`、`rule/**/*.md` に限定する。`raw/` やその他のファイルにはアクセスできない。削除・移動・バイナリのアップロードは未対応。
+
+`KnowledgeView` は在籍部員・幹部の標準権限、`KnowledgeEdit` は幹部の標準権限である。一般部員にも `MemberPermissionEdit` によって `KnowledgeEdit` を個別付与できる。
+
+---
+
 ### Logs API (`/logs`)
 
 API の操作ログを閲覧する API である。認証と `LogView` 権限を要求する。
@@ -448,7 +467,7 @@ IP単位の窓はそれに緩く重ねてあり、アカウントを次々に変
 | `1 << 12` | 4096 | `ImageUpload` | ブログ用画像のアップロード | ○ | ○ |
 | `1 << 13` | 8192 | `ImageDelete` | ブログ用画像の削除 | ○ | ○ |
 | `1 << 14` | 16384 | `InviteCodeCreate` | 招待コードの作成 | | ○ |
-| `1 << 15` | 32768 | `LogView` | 操作ログの閲覧 | | ○ |
+| `1 << 15` | 32768 | `LogView` | 操作ログの閲覧 | | ○ |\n| `1 << 16` | 65536 | `KnowledgeView` | ナレッジの閲覧 | ○ | ○ |\n| `1 << 17` | 131072 | `KnowledgeEdit` | ナレッジの作成・編集 | | ○ |
 
 「部員」「幹部」の列は、その役職のデフォルト権限に含まれるかどうかを表す。
 電話番号の閲覧・編集だけは権限ビットではなく、幹部の役職を持つかどうかで判定する。
