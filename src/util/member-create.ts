@@ -3,6 +3,7 @@ import { normalizeStudentEmail, normalizeStudentId } from "./member";
 
 export interface CreateMemberInput {
     studentId: string;
+    email: string;
     name: string;
     furigana: string | null;
     joinDate: string;
