@@ -115,7 +115,7 @@ export class KnowledgeController extends IController {
 
     private async writeFile(create: boolean) {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
-        const auth = await this.checkAuthAndPermission(Permission.KnowledgeEdit);
+        const auth = await this.checkAuthAndPermission(Permission.KnowledgeEdit | Permission.KnowledgeView);
         const body = await this.request.json() as { path?: unknown; content?: unknown; sha?: unknown; message?: unknown };
         const path = this.requirePath(body.path);
         if (typeof body.content !== "string" || !body.content.trim())
