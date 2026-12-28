@@ -117,12 +117,6 @@ export class MemberController extends IController {
     }
 
     /**
-     * 二重登録を防ぐ。同じ Firebase アカウントや学籍番号が既にあれば弾く
-     * @param localId Firebase Local ID
-     * @param studentId 学籍番号
-     */
-
-    /**
      * 幹部が名簿へ直接部員を追加する。
      * 本人の初回ログインまでは Firebase UID と紐づけず、メールアドレスで後から結び付ける。
      */
@@ -156,6 +150,11 @@ export class MemberController extends IController {
         return createJsonResponse({ success: true, id });
     }
 
+    /**
+     * 二重登録を防ぐ。同じ Firebase アカウントや学籍番号が既にあれば弾く
+     * @param localId Firebase Local ID
+     * @param studentId 学籍番号
+     */
     private async ensureNotRegistered(localId: string, studentId: string): Promise<void> {
         if (await this.repository.findByLocalId(localId))
             throw HttpError.createBadRequest("Already registered");
