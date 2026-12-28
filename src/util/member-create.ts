@@ -48,7 +48,7 @@ export class MemberCreateService {
         const joinDate = requestedDate || new Date().toISOString().slice(0, 10);
         const parsedDate = new Date(`${joinDate}T00:00:00.000Z`);
 
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(joinDate) ||
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(joinDate) ||
             Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== joinDate)
             throw HttpError.createBadRequest("joinDate must be a valid YYYY-MM-DD date");
 
