@@ -121,30 +121,64 @@ export class MemberController extends IController {
      * @param studentId 学籍番号
      */
 
-    /** 幹部が名簿へ直接部員を追加する。初期状態は在籍・一般部員とする。 */
+    /**
+     * 幹部が名簿へ直接部員を追加する。
+     * 本人の初回ログインまでは Firebase UID と紐づけず、メールアドレスで後から結び付ける。
+     */
     public async create() {
         const auth = await this.checkAuthAndPermission(Permission.MemberManage);
-        const body = await this.body<{ studentId?: string; name?: string; furigana?: string | null; joinDate?: string | null }>();
-        if (!body.studentId?.trim()) throw HttpError.createBadRequest("studentId is required");
-        if (!body.name?.trim() || body.name.trim().length > 100)
+        const body = await this.body<{
+            studentId?: unknown;
+            name?: unknown;
+            furigana?: unknown;
+            joinDate?: unknown;
+        }>();
+
+        if (typeof body.studentId !== "string" || !body.studentId.trim())
+            throw HttpError.createBadRequest("studentId is required");
+        if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 100)
             throw HttpError.createBadRequest("name is required and must be 100 characters or fewer");
+        if (body.furigana !== undefined && body.furigana !== null &&
+            (typeof body.furigana !== "string" || body.furigana.length > 100))
+            throw HttpError.createBadRequest("furigana must be 100 characters or fewer");
 
         const studentId = normalizeStudentId(body.studentId);
         const email = normalizeStudentEmail(studentId, this.env.ALLOWED_EMAIL_DOMAIN);
+
         if (await this.repository.findByStudentId(studentId))
             throw HttpError.createBadRequest("This student ID is already registered");
         if (await this.repository.findByEmail(email) || await this.accounts?.findByEmail(email))
             throw HttpError.createBadRequest("This email is already registered to a member or external account");
+        if (await this.accounts?.findPendingInviteByEmail(email))
+            throw HttpError.createBadRequest("An external account invitation is already pending for this email address");
 
-        const joinDate = body.joinDate?.trim() || new Date().toISOString().slice(0, 10);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(joinDate))
-            throw HttpError.createBadRequest("joinDate must be YYYY-MM-DD");
+        const joinDate = typeof body.joinDate === "string" && body.joinDate.trim()
+            ? body.joinDate.trim()
+            : new Date().toISOString().slice(0, 10);
+        const parsedDate = new Date(`${joinDate}T00:00:00.000Z`);
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(joinDate) ||
+            Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== joinDate)
+            throw HttpError.createBadRequest("joinDate must be a valid YYYY-MM-DD date");
 
-        const id = await this.repository.createActive({
-            studentId, email, name: body.name.trim(), furigana: body.furigana?.trim() || null,
-            approvedBy: auth.member.id, joinDate
-        });
-        await logInfo(this.request!, this.env, "member_create", `Create member #${id} (${studentId}) by #${auth.member.id}`);
+        let id: number;
+        try {
+            id = await this.repository.createActive({
+                studentId,
+                email,
+                name: body.name.trim(),
+                furigana: typeof body.furigana === "string" ? body.furigana.trim() || null : null,
+                approvedBy: auth.member.id,
+                joinDate
+            });
+        } catch (error: any) {
+            // 事前チェック後の同時登録も UNIQUE 制約で守り、利用者には重複として返す
+            if (String(error?.message).includes("UNIQUE"))
+                throw HttpError.createBadRequest("This student ID or email is already registered");
+            throw error;
+        }
+
+        await logInfo(this.request!, this.env, "member_create",
+            `Create member #${id} (${studentId}) by #${auth.member.id}`);
         return createJsonResponse({ success: true, id });
     }
 
