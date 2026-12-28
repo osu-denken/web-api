@@ -26,6 +26,9 @@ export enum Permission {
     InviteCodeCreate = 1 << 14,
 
     LogView = 1 << 15,
+
+    KnowledgeView = 1 << 16,
+    KnowledgeEdit = 1 << 17,
 }
 
 /**
@@ -52,7 +55,7 @@ const EXECUTIVE_ROLES = Role.Manager | Role.Accountant | Role.ChiefClerk | Role.
 /** 部員の標準権限 */
 export const MEMBER_DEFAULT_PERMISSIONS =
     Permission.DiscordInviteView | Permission.MemberView | Permission.BlogEdit |
-    Permission.PrivatePostView | Permission.PrivatePostEdit |
+    Permission.PrivatePostView | Permission.PrivatePostEdit | Permission.KnowledgeView,
     Permission.ImageUpload | Permission.ImageDelete;
 
 /** 幹部の標準権限 */
@@ -66,7 +69,8 @@ export const EXECUTIVE_DEFAULT_PERMISSIONS =
     Permission.PageEdit |
     Permission.SwitchBotControl |
     Permission.InviteCodeCreate |
-    Permission.LogView;
+    Permission.LogView |
+    Permission.KnowledgeEdit;
 
 /** 役職ごとのデフォルト権限。ここに無い役職は権限を持たない */
 const ROLE_DEFAULT_PERMISSIONS: ReadonlyMap<Role, Permission> = new Map([
