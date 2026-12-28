@@ -21,7 +21,58 @@ const createAccountInvite = (studentId: string) => accounts.createInvite({
     expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString()
 });
 
+const ensureTestSchema = async () => {
+    await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS members (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id TEXT NOT NULL UNIQUE,
+            email TEXT NOT NULL UNIQUE,
+            local_id TEXT UNIQUE,
+            name TEXT NOT NULL,
+            furigana TEXT,
+            tel TEXT,
+            status TEXT NOT NULL DEFAULT 'pre-active'
+                CHECK (status IN ('pre-active', 'active', 'withdrawn', 'graduated', 'rejected')),
+            role_bits INTEGER NOT NULL DEFAULT 0,
+            perm_bits INTEGER NOT NULL DEFAULT 0,
+            join_date TEXT,
+            leave_date TEXT,
+            approved_by INTEGER REFERENCES members(id),
+            approved_at TEXT,
+            custom_data TEXT NOT NULL DEFAULT '{}'
+        )
+    `).run();
+
+    await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS accounts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            firebase_uid TEXT NOT NULL UNIQUE,
+            email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            name TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+            perm_bits INTEGER NOT NULL DEFAULT 0,
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        )
+    `).run();
+
+    await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS account_invites (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            token_hash TEXT NOT NULL UNIQUE,
+            email TEXT NOT NULL COLLATE NOCASE,
+            name TEXT NOT NULL,
+            perm_bits INTEGER NOT NULL DEFAULT 0,
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            expires_at TEXT NOT NULL,
+            accepted_at TEXT
+        )
+    `).run();
+};
+
 beforeEach(async () => {
+    await ensureTestSchema();
     const emails = [APPROVER_ID, ...TARGET_IDS].map(emailFor);
     const placeholders = emails.map(() => "?").join(", ");
 
