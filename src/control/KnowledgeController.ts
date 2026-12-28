@@ -118,8 +118,8 @@ export class KnowledgeController extends IController {
         if (!response.ok) throw new HttpError(502, "BAD_GATEWAY", `GitHub search failed (${response.status})`);
         const data = await response.json() as any;
         const results = (data.items ?? [])
-            .filter((item: any) => item.path === "README.md" ||
-                item.path.startsWith("wiki/") || item.path.startsWith("rule/"))
+            .filter((item: any) => item.repository?.full_name === `${OWNER}/${REPOSITORY}` && (item.path === "README.md" ||
+                item.path.startsWith("wiki/") || item.path.startsWith("rule/")) )
             .map((item: any) => ({
                 name: item.name,
                 path: item.path,
