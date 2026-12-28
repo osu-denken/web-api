@@ -206,18 +206,33 @@ export class MemberRepository {
     public async createPreActive(
         member: Pick<Member, "studentId" | "email" | "name" | "furigana" | "tel" | "localId" | "customData">
     ): Promise<void> {
-        await this.db.prepare(
+        const email = member.email.trim().toLowerCase();
+        const now = new Date().toISOString();
+        const result = await this.db.prepare(
             `INSERT INTO members (student_id, email, name, furigana, tel, local_id, custom_data, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'pre-active')`
+             SELECT ?, ?, ?, ?, ?, ?, ?, 'pre-active'
+             WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE email = ? COLLATE NOCASE)
+               AND NOT EXISTS (
+                   SELECT 1 FROM account_invites
+                   WHERE email = ? COLLATE NOCASE
+                     AND accepted_at IS NULL
+                     AND expires_at > ?
+               )`
         ).bind(
             normalizeStudentId(member.studentId),
-            member.email.toLowerCase(),
+            email,
             member.name,
             member.furigana,
             member.tel,
             member.localId,
-            JSON.stringify(member.customData ?? {})
+            JSON.stringify(member.customData ?? {}),
+            email,
+            email,
+            now
         ).run();
+
+        if (!result.meta.changes)
+            throw HttpError.createBadRequest("This email is reserved for an external account or pending invitation");
     }
 
     /**
