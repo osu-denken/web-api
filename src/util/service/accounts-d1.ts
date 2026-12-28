@@ -156,17 +156,39 @@ export class AccountRepository {
         if (invite.email.toLowerCase() !== email.toLowerCase())
             throw HttpError.createForbidden("This invitation belongs to another email address");
 
+        const normalizedEmail = invite.email.trim().toLowerCase();
+        const now = new Date().toISOString();
         const result = await this.db.batch([
             this.db.prepare(
-                "INSERT INTO accounts (firebase_uid, email, name, perm_bits, created_by) VALUES (?, ?, ?, ?, ?)"
-            ).bind(firebaseUid, invite.email.toLowerCase(), invite.name, invite.permBits, invite.createdBy),
+                `INSERT INTO accounts (firebase_uid, email, name, perm_bits, created_by)
+                 SELECT ?, ?, ?, ?, ?
+                 WHERE EXISTS (
+                     SELECT 1 FROM account_invites
+                     WHERE token_hash = ?
+                       AND email = ? COLLATE NOCASE
+                       AND accepted_at IS NULL
+                       AND expires_at > ?
+                 )
+                   AND NOT EXISTS (
+                       SELECT 1 FROM members WHERE email = ? COLLATE NOCASE
+                   )`
+            ).bind(
+                firebaseUid, normalizedEmail, invite.name, invite.permBits, invite.createdBy,
+                tokenHash, normalizedEmail, now, normalizedEmail
+            ),
             this.db.prepare(
-                "UPDATE account_invites SET accepted_at = ? WHERE token_hash = ? AND accepted_at IS NULL"
-            ).bind(new Date().toISOString(), tokenHash)
+                `UPDATE account_invites SET accepted_at = ?
+                 WHERE token_hash = ?
+                   AND email = ? COLLATE NOCASE
+                   AND accepted_at IS NULL
+                   AND EXISTS (
+                       SELECT 1 FROM accounts WHERE firebase_uid = ? AND email = ? COLLATE NOCASE
+                   )`
+            ).bind(now, tokenHash, normalizedEmail, firebaseUid, normalizedEmail)
         ]);
 
-        if (!result[1]?.meta?.changes)
-            throw HttpError.createBadRequest("Invitation has already been used");
+        if (!result[0]?.meta?.changes || !result[1]?.meta?.changes)
+            throw HttpError.createBadRequest("Invitation is no longer valid or the email belongs to a roster member");
 
         const account = await this.findByLocalId(firebaseUid);
         if (!account) throw HttpError.createInternalServerError("Account was not created");
