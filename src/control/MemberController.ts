@@ -39,6 +39,8 @@ export class MemberController extends IController {
         switch (this.path[1]) {
             case "register":
                 return this.register();
+            case "create":
+                return this.create();
             case "list":
                 return this.list();
             case "detail":
