@@ -58,11 +58,16 @@ export class AccountController extends IController {
     public async list() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         await this.checkAuthAndPermission(Permission.MemberManage);
-        const accounts = await this.repository.list();
+        const [accounts, invites] = await Promise.all([
+            this.repository.list(),
+            this.repository.listPendingInvites()
+        ]);
         return createJsonResponse({
             success: true,
             accounts: accounts.map(({ id, email, name, status, permBits, createdAt }) =>
-                ({ id, email, name, status, permBits, createdAt }))
+                ({ id, email, name, status, permBits, createdAt })),
+            invites: invites.map(({ id, email, name, permBits, createdAt, expiresAt }) =>
+                ({ id, email, name, permBits, createdAt, expiresAt }))
         });
     }
 
@@ -86,6 +91,8 @@ export class AccountController extends IController {
             throw HttpError.createBadRequest("This email belongs to a roster member; manage it from member management");
         if (await this.repository.findByEmail(email))
             throw HttpError.createBadRequest("An account already exists for this email address");
+        if (await this.repository.findPendingInviteByEmail(email))
+            throw HttpError.createBadRequest("An invitation is already pending for this email address");
 
         const token = generateInviteCode(40);
         const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -155,7 +162,8 @@ export class AccountController extends IController {
         const auth = await this.checkAuthAndPermission(Permission.MemberManage);
         const { id } = await this.request.json() as { id?: number };
         if (!Number.isInteger(id) || id! <= 0) throw HttpError.createBadRequest("id is required");
-        await this.repository.deleteInvite(id!);
+        const deleted = await this.repository.deleteInvite(id!);
+        if (!deleted) throw HttpError.createNotFound("Pending invitation not found");
         await logInfo(this.request, this.env, "account_invite_cancel",
             `Cancel account invitation #${id} by ${auth.user.localId}`);
         return createJsonResponse({ success: true });
