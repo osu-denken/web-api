@@ -55,7 +55,7 @@ export class KnowledgeController extends IController {
         return path;
     }
 
-    private async github(path: string, method = "GET", body?: unknown): Promise<Response> {
+    private async requestGitHub(path: string, method = "GET", body?: unknown): Promise<Response> {
         const token = String(this.env?.GITHUB_TOKEN ?? "");
         if (!token) throw HttpError.createInternalServerError("Knowledge GitHub access is not configured");
         const encodedPath = path.split("/").map(encodeURIComponent).join("/");
@@ -77,7 +77,7 @@ export class KnowledgeController extends IController {
         if (this.request?.method !== "GET") throw HttpError.createMethodNotAllowed("GET only");
         await this.checkAuthAndPermission(Permission.KnowledgeView);
         const path = this.requirePath(this.url?.searchParams.get("path") || "wiki", true);
-        const response = await this.github(path);
+        const response = await this.requestGitHub(path);
         if (response.status === 404) throw HttpError.createNotFound("Knowledge directory not found");
         if (!response.ok) throw new HttpError(502, "BAD_GATEWAY", `GitHub returned ${response.status}`);
         const entries = await response.json() as Array<any>;
@@ -166,7 +166,7 @@ export class KnowledgeController extends IController {
         const message = typeof body.message === "string" && body.message.trim()
             ? body.message.trim().slice(0, 120)
             : `${create ? "Create" : "Update"} knowledge: ${path}`;
-        const response = await this.github(path, "PUT", {
+        const response = await this.requestGitHub(path, "PUT", {
             message,
             content: toBase64(body.content),
             branch: BRANCH,
