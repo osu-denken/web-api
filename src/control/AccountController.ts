@@ -75,15 +75,22 @@ export class AccountController extends IController {
     public async invite() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         const auth = await this.checkAuthAndPermission(Permission.MemberManage);
-        const body = await this.request.json() as InviteBody;
-        const email = body.email?.trim().toLowerCase();
-        const name = body.name?.trim();
-        const permBits = body.permBits ?? 0;
+        const rawBody = await this.request.json() as unknown;
+        if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody))
+            throw HttpError.createBadRequest("A JSON object is required");
+        const body = rawBody as InviteBody;
+
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const name = typeof body.name === "string" ? body.name.trim() : "";
+        const permBits = body.permBits === undefined ? 0 : body.permBits;
 
         if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
             throw HttpError.createBadRequest("A valid email address is required");
-        if (!name || name.length > 100) throw HttpError.createBadRequest("name is required and must be 100 characters or fewer");
-        if (!Number.isInteger(permBits) || (permBits & ~ASSIGNABLE_PERMISSIONS) !== 0)
+        if (!name || name.length > 100)
+            throw HttpError.createBadRequest("name is required and must be 100 characters or fewer");
+        if (!Number.isSafeInteger(permBits) || (permBits as number) < 0 ||
+            ((permBits as number) & ~ASSIGNABLE_PERMISSIONS) !== 0 ||
+            (permBits as number) > ASSIGNABLE_PERMISSIONS)
             throw HttpError.createBadRequest("Unknown or non-assignable permission bits");
 
         const existingMember = await this.members?.findByEmail(email);
@@ -100,7 +107,7 @@ export class AccountController extends IController {
             tokenHash: await sha256(token),
             email,
             name,
-            permBits,
+            permBits: permBits as number,
             createdBy: auth.user.localId,
             expiresAt
         });
@@ -129,29 +136,36 @@ export class AccountController extends IController {
     public async update() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         const auth = await this.checkAuthAndPermission(Permission.MemberManage);
-        const body = await this.request.json() as UpdateBody;
-        if (!Number.isInteger(body.id) || body.id! <= 0)
+        const rawBody = await this.request.json() as unknown;
+        if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody))
+            throw HttpError.createBadRequest("A JSON object is required");
+        const body = rawBody as UpdateBody;
+
+        if (!Number.isSafeInteger(body.id) || body.id! <= 0)
             throw HttpError.createBadRequest("id is required");
+        if (body.name !== undefined &&
+            (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 100))
+            throw HttpError.createBadRequest("name must be 1 to 100 characters");
         if (body.permBits !== undefined &&
-            (!Number.isInteger(body.permBits) || (body.permBits & ~ASSIGNABLE_PERMISSIONS) !== 0))
+            (!Number.isSafeInteger(body.permBits) || body.permBits < 0 ||
+                (body.permBits & ~ASSIGNABLE_PERMISSIONS) !== 0 || body.permBits > ASSIGNABLE_PERMISSIONS))
             throw HttpError.createBadRequest("Unknown or non-assignable permission bits");
         if (body.status !== undefined && body.status !== "active" && body.status !== "disabled")
             throw HttpError.createBadRequest("Invalid account status");
+
+        const patch: { name?: string; permBits?: number; status?: "active" | "disabled" } = {};
+        if (body.name !== undefined) patch.name = body.name.trim();
+        if (body.permBits !== undefined) patch.permBits = body.permBits;
+        if (body.status !== undefined) patch.status = body.status;
+        if (Object.keys(patch).length === 0)
+            throw HttpError.createBadRequest("At least one field to update is required");
 
         const target = (await this.repository.list()).find(account => account.id === body.id);
         if (!target) throw HttpError.createNotFound("Account not found");
         if (target.firebaseUid === auth.user.localId && body.status === "disabled")
             throw HttpError.createBadRequest("Cannot disable your own account");
 
-        const patch: { name?: string; permBits?: number; status?: "active" | "disabled" } = {};
-        if (body.name !== undefined) {
-            if (!body.name.trim() || body.name.trim().length > 100) throw HttpError.createBadRequest("name must be 1 to 100 characters");
-            patch.name = body.name.trim();
-        }
-        if (body.permBits !== undefined) patch.permBits = body.permBits;
-        if (body.status !== undefined) patch.status = body.status;
         await this.repository.update(body.id!, patch);
-
         await logInfo(this.request, this.env, "account_update",
             `Update account #${body.id} (${Object.keys(patch).join(",")}) by ${auth.user.localId}`);
         return createJsonResponse({ success: true });
@@ -160,12 +174,16 @@ export class AccountController extends IController {
     public async cancelInvite() {
         if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
         const auth = await this.checkAuthAndPermission(Permission.MemberManage);
-        const { id } = await this.request.json() as { id?: number };
-        if (!Number.isInteger(id) || id! <= 0) throw HttpError.createBadRequest("id is required");
-        const deleted = await this.repository.deleteInvite(id!);
+        const rawBody = await this.request.json() as unknown;
+        if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody))
+            throw HttpError.createBadRequest("A JSON object is required");
+        const { id } = rawBody as { id?: unknown };
+        if (!Number.isSafeInteger(id) || (id as number) <= 0)
+            throw HttpError.createBadRequest("id is required");
+
+        const deleted = await this.repository.deleteInvite(id as number);
         if (!deleted) throw HttpError.createNotFound("Pending invitation not found");
         await logInfo(this.request, this.env, "account_invite_cancel",
             `Cancel account invitation #${id} by ${auth.user.localId}`);
         return createJsonResponse({ success: true });
-    }
-}
+    }}
