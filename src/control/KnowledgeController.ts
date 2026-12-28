@@ -144,13 +144,13 @@ export class KnowledgeController extends IController {
         const result = await response.json() as any;
         await logInfo(this.request!, this.env, create ? "knowledge_create" : "knowledge_update",
             `${create ? "Create" : "Update"} knowledge file "${path}" by member #${auth.member.id}`);
-        return createJsonResponse({
+        const responseBody = createJsonResponse({
             success: true,
             path,
             sha: result.content?.sha ?? null,
             commit: result.commit?.sha ?? null
         });
-        result.headers.set("Cache-Control", "no-store");
-        return result;
+        responseBody.headers.set("Cache-Control", "no-store");
+        return responseBody;
     }
 }
