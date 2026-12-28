@@ -37,6 +37,7 @@ export class OAuthController extends IController {
                     case "create": return await this.createApp();
                     case "list": return await this.listApps();
                     case "disable": return await this.disableApp();
+                    case "update": return await this.updateApp();
                     case "grants": return await this.listAdminGrants();
                     case "revoke-grant": return await this.revokeAdminGrant();
                 }
@@ -162,6 +163,31 @@ export class OAuthController extends IController {
         if (!body.clientId || !body.firebaseUid)
             throw HttpError.createBadRequest("clientId and firebaseUid are required");
         await this.oauth.revokeAdminGrant(body.clientId, body.firebaseUid);
+        return createJsonResponse({ success: true });
+    }
+
+    private async updateApp() {
+        if (this.request?.method !== "POST") throw HttpError.createMethodNotAllowedPostOnly();
+        await this.requireFirebaseUser();
+        await this.checkAuthAndPermission(Permission.MemberManage);
+        const body = await this.readJson<{
+            clientId?: string;
+            name?: string;
+            description?: string;
+            redirectUris?: string[];
+        }>();
+        const clientId = body.clientId?.trim();
+        const name = body.name?.trim();
+        const description = body.description?.trim() ?? "";
+        const redirectUris = body.redirectUris;
+        if (!clientId) throw HttpError.createBadRequest("clientId is required");
+        if (!name || name.length > 100) throw HttpError.createBadRequest("name must be 1 to 100 characters");
+        if (description.length > 500) throw HttpError.createBadRequest("description must be 500 characters or fewer");
+        if (!Array.isArray(redirectUris) || redirectUris.length < 1 || redirectUris.length > 10 ||
+            redirectUris.some(uri => typeof uri !== "string" || uri.length > 500 || !validateRedirectUri(uri)) ||
+            new Set(redirectUris).size !== redirectUris.length)
+            throw HttpError.createBadRequest("OAuth apps require 1 to 10 unique valid redirectUris");
+        await this.oauth.updateApp({ clientId, name, description, redirectUris });
         return createJsonResponse({ success: true });
     }
 
