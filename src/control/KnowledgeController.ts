@@ -90,7 +90,9 @@ export class KnowledgeController extends IController {
                 sha: entry.sha,
                 size: entry.size
             }));
-        return createJsonResponse({ success: true, path, files }, 200, { "Cache-Control": "private, no-store" });
+        const result = createJsonResponse({ success: true, path, files });
+        result.headers.set("Cache-Control", "private, no-store");
+        return result;
     }
 
     private async getFile() {
@@ -104,9 +106,11 @@ export class KnowledgeController extends IController {
         if (file.type !== "file" || typeof file.content !== "string")
             throw HttpError.createBadRequest("Requested path is not a Markdown file");
         const content = file.encoding === "base64" ? b64ToStr(file.content) : file.content;
-        return createJsonResponse({
+        const result = createJsonResponse({
             success: true, path, name: file.name, sha: file.sha, size: file.size, content
-        }, 200, { "Cache-Control": "private, no-store" });
+        });
+        result.headers.set("Cache-Control", "private, no-store");
+        return result;
     }
 
     private async writeFile(create: boolean) {
@@ -145,6 +149,8 @@ export class KnowledgeController extends IController {
             path,
             sha: result.content?.sha ?? null,
             commit: result.commit?.sha ?? null
-        }, 200, { "Cache-Control": "no-store" });
+        });
+        result.headers.set("Cache-Control", "no-store");
+        return result;
     }
 }
