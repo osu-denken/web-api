@@ -80,6 +80,9 @@ export class MemberController extends IController {
         const studentId = normalizeStudentId(email.split("@")[0]);
 
         await this.ensureNotRegistered(user.localId, studentId);
+        if (await this.accounts?.findByEmail(email) ||
+            await this.accounts?.findPendingInviteByEmail(email))
+            throw HttpError.createBadRequest("This email is reserved for an external account or pending invitation");
 
         // 任意項目は空を捨てて customData にまとめる
         const customData: Record<string, string> = {};
@@ -88,15 +91,21 @@ export class MemberController extends IController {
         if (body.wish?.trim()) customData.wish = body.wish.trim();
         if (body.note?.trim()) customData.note = body.note.trim();
 
-        await this.repository.createPreActive({
-            studentId,
-            email,
-            name: body.name.trim(),
-            furigana: body.furigana?.trim() || null,
-            tel: body.tel?.trim() || null,
-            localId: user.localId,
-            customData
-        });
+        try {
+            await this.repository.createPreActive({
+                studentId,
+                email,
+                name: body.name.trim(),
+                furigana: body.furigana?.trim() || null,
+                tel: body.tel?.trim() || null,
+                localId: user.localId,
+                customData
+            });
+        } catch (error: any) {
+            if (String(error?.message).includes("UNIQUE"))
+                throw HttpError.createBadRequest("This account or student ID is already registered");
+            throw error;
+        }
 
         await logInfo(this.request!, this.env, "member_register", `Provisional register "${studentId}" (${email})`);
 
