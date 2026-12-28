@@ -6,7 +6,7 @@ import { Role } from "../src/util/permission";
 import { normalizeStudentId } from "../src/util/member";
 
 const APPROVER_ID = "s99z900";
-const TARGET_IDS = ["s99z901", "s99z902", "s99z903", "s99z904", "s99z905", "s99z906"];
+const TARGET_IDS = ["s99z901", "s99z902", "s99z903", "s99z904", "s99z905", "s99z906", "s99z907", "s99z908"];
 const DOMAIN = "ge.osaka-sandai.ac.jp";
 const emailFor = (studentId: string) => `${studentId}@${DOMAIN}`;
 
@@ -157,6 +157,48 @@ describe("member and external-account repository boundaries", () => {
         for (const studentId of TARGET_IDS.slice(3)) {
             await expect(createAccountInvite(studentId)).rejects.toThrow("already uses this email");
         }
+    });
+
+    it("does not create provisional members for external accounts or pending external invitations", async () => {
+        const externalStudentId = TARGET_IDS[6];
+        const invitedStudentId = TARGET_IDS[7];
+        await env.DB.prepare(
+            "INSERT INTO accounts (firebase_uid, email, name, created_by) VALUES (?, ?, ?, ?)"
+        ).bind("test-firebase-uid-preactive", emailFor(externalStudentId), "External account", "test-admin").run();
+        await createAccountInvite(invitedStudentId);
+
+        for (const studentId of [externalStudentId, invitedStudentId]) {
+            await expect(members.createPreActive({
+                studentId,
+                email: emailFor(studentId),
+                name: "Provisional collision",
+                furigana: null,
+                tel: null,
+                localId: `firebase-${studentId}`,
+                customData: {}
+            })).rejects.toThrow("reserved for an external account");
+            expect(await members.findByStudentId(studentId)).toBeNull();
+        }
+    });
+
+    it("does not accept an external invitation after the same email enters the roster", async () => {
+        const studentId = TARGET_IDS[6];
+        await members.createActive({
+            studentId,
+            email: emailFor(studentId),
+            name: "Roster member",
+            furigana: null,
+            approvedBy: (await members.findByStudentId(APPROVER_ID))!.id,
+            joinDate: "2026-04-01"
+        });
+        await createAccountInvite(studentId);
+
+        await expect(accounts.acceptInvite(
+            `test-hash-${studentId}`,
+            `firebase-${studentId}`,
+            emailFor(studentId)
+        )).rejects.toThrow("email belongs to a roster member");
+        expect(await accounts.findByEmail(emailFor(studentId))).toBeNull();
     });
 
     it("lists active invitations without exposing token material and cancels only pending invitations", async () => {
