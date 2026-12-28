@@ -33,11 +33,29 @@ export class KnowledgeController extends IController {
         throw HttpError.createNotFound("Endpoint not found");
     }
 
+    /**
+     * GitHub Contents API に渡すパスを検証する。
+     *
+     * 日本語の中黒 (・) や括弧など、通常の Unicode 句読点を含むファイル名も
+     * 正当なナレッジのパスとして扱う。URLSearchParams は query の percent encoding
+     * を既に一度デコードするため、ここで '%' を一律拒否したり再デコードしたりしない。
+     */
     private requirePath(value: unknown, directory = false): string {
         if (typeof value !== "string") throw HttpError.createBadRequest("path is required");
-        const path = value.normalize("NFC").replace(/^\/+|\/+$/g, "");
-        if (!path || path.length > 240 || path.includes("\\") || path.includes("%") ||
-            path.split("/").some(part => !part || part === "." || part === ".." || !/^[\p{L}\p{N}_.() -]+$/u.test(part))) {
+
+        // GitHub のパスはそのまま保持する。NFC 変換すると実在するファイル名と
+        // Unicode 正規化形式が異なる場合に別のファイルを指してしまう。
+        const path = value.replace(/^\/+|\/+$/g, "");
+        const segments = path.split("/");
+        const invalidSegment = (part: string) =>
+            !part ||
+            part === "." ||
+            part === ".." ||
+            part.length > 120 ||
+            /[\\\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(part) ||
+            /[\u202a-\u202e\u2066-\u2069]/u.test(part);
+
+        if (!path || path.length > 500 || path.includes("\\") || segments.some(invalidSegment)) {
             throw HttpError.createBadRequest("Invalid knowledge path");
         }
 
@@ -58,6 +76,7 @@ export class KnowledgeController extends IController {
     private async requestGitHub(path: string, method = "GET", body?: unknown): Promise<Response> {
         const token = String(this.env?.GITHUB_TOKEN ?? "");
         if (!token) throw HttpError.createInternalServerError("Knowledge GitHub access is not configured");
+        // GitHub Contents API は各パスセグメントを個別に URL エンコードする。
         const encodedPath = path.split("/").map(encodeURIComponent).join("/");
         const url = `${API}/repos/${OWNER}/${REPOSITORY}/contents/${encodedPath}`;
         return fetch(url, {
