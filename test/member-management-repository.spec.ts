@@ -3,6 +3,7 @@ import { env } from "cloudflare:test";
 import { AccountRepository } from "../src/util/service/accounts-d1";
 import { MemberRepository } from "../src/util/service/members-d1";
 import { Role } from "../src/util/permission";
+import { normalizeStudentId } from "../src/util/member";
 
 const APPROVER_ID = "s99z900";
 const TARGET_IDS = ["s99z901", "s99z902", "s99z903", "s99z904", "s99z905", "s99z906"];
@@ -80,13 +81,13 @@ beforeEach(async () => {
     await env.DB.prepare(`DELETE FROM accounts WHERE email IN (${placeholders})`).bind(...emails).run();
     await env.DB.prepare(
         `DELETE FROM members WHERE student_id IN (${TARGET_IDS.map(() => "?").join(", ")})`
-    ).bind(...TARGET_IDS).run();
+    ).bind(...TARGET_IDS.map(normalizeStudentId)).run();
     await env.DB.prepare("DELETE FROM members WHERE student_id = ?").bind(APPROVER_ID).run();
 
     await env.DB.prepare(
         `INSERT INTO members (student_id, email, name, status, role_bits, perm_bits, custom_data)
          VALUES (?, ?, ?, 'active', ?, 0, '{}')`
-    ).bind(APPROVER_ID, emailFor(APPROVER_ID), "Test approver", Role.Leader).run();
+    ).bind(normalizeStudentId(APPROVER_ID), emailFor(APPROVER_ID), "Test approver", Role.Leader).run();
 });
 
 describe("member and external-account repository boundaries", () => {
