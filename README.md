@@ -286,10 +286,52 @@ Firebase Authentication を利用したユーザー管理 API である。ユー
 
 ---
 
+### Account API (`/accounts`)
+
+部員名簿に属さない顧問・OB・共用アカウントなどを管理する API である。
+一覧・招待・編集・招待取消には認証と `MemberManage` 権限が必要である。
+
+#### `POST /accounts/list`
+
+- **ヘッダー**: `Authorization: Bearer <ID_TOKEN>` (必須)
+- **説明**: 登録済みアカウント (`accounts`) と、有効期限内で未受諾の招待 (`invites`) を返す。招待トークンそのものやハッシュは返さない。
+
+#### `POST /accounts/invite`
+
+- **ヘッダー**: `Authorization: Bearer <ID_TOKEN>` (必須)
+- **ボディ**: `{ "email": "person@example.com", "name": "表示名", "permBits": 0 }`
+- **説明**: 指定メールアドレス宛ての招待を発行する。招待は7日間有効で、返されたトークンは招待リンクの生成時に一度だけ利用者へ渡す。付与できる権限は許可リストに限定する。
+
+#### `POST /accounts/update`
+
+- **ヘッダー**: `Authorization: Bearer <ID_TOKEN>` (必須)
+- **ボディ**: `{ "id": 1, "name": "表示名", "permBits": 0, "status": "active" }` (`id` 以外は変更する項目のみ)
+- **説明**: 外部アカウントの表示名・個別権限・状態 (`active` / `disabled`) を更新する。自分自身のアカウントは停止できない。
+
+#### `POST /accounts/cancel-invite`
+
+- **ヘッダー**: `Authorization: Bearer <ID_TOKEN>` (必須)
+- **ボディ**: `{ "id": 1 }`
+- **説明**: 未受諾の招待を取り消す。受諾済み・存在しない招待は対象にならない。
+
+#### `POST /accounts/accept-invite`
+
+- **ヘッダー**: `Authorization: Bearer <ID_TOKEN>` (必須)
+- **ボディ**: `{ "token": "..." }`
+- **説明**: メールアドレスが確認済みで、ログイン中のメールアドレスと招待先が一致する場合に外部アカウントを作成する。
+
+---
+
 ### Member API (`/members`)
 
 部員名簿を管理する API である。
 すべてのエンドポイントは `POST` メソッドと認証を要求し、加えて `MemberManage` 権限を要求する。
+
+#### `POST /members/create`
+
+- **ヘッダー**: `Authorization: Bearer <ID_TOKEN>` (必須)。`MemberManage` 権限が必要。
+- **ボディ**: `{ "studentId": "s25h033", "name": "氏名", "furigana": "ふりがな", "joinDate": "2026-04-01" }` (`furigana` と `joinDate` は任意)
+- **説明**: 管理者が部員を直接追加する。学籍番号から大学メールアドレスを生成し、在籍中の一般部員として登録する。ポータルアカウントは本人の初回ログイン時に紐づく。部員・外部アカウント・有効な招待との重複は拒否する。
 
 #### `POST /members/list`
 
