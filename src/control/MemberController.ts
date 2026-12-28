@@ -127,12 +127,16 @@ export class MemberController extends IController {
      */
     public async create() {
         const auth = await this.checkAuthAndPermission(Permission.MemberManage);
-        const body = await this.body<{
+        const rawBody = await this.body<unknown>();
+        if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody))
+            throw HttpError.createBadRequest("A JSON object is required");
+
+        const body = rawBody as {
             studentId?: unknown;
             name?: unknown;
             furigana?: unknown;
             joinDate?: unknown;
-        }>();
+        };
 
         if (typeof body.studentId !== "string" || !body.studentId.trim())
             throw HttpError.createBadRequest("studentId is required");
@@ -140,21 +144,22 @@ export class MemberController extends IController {
             throw HttpError.createBadRequest("name is required and must be 100 characters or fewer");
         if (body.furigana !== undefined && body.furigana !== null &&
             (typeof body.furigana !== "string" || body.furigana.length > 100))
-            throw HttpError.createBadRequest("furigana must be 100 characters or fewer");
+            throw HttpError.createBadRequest("furigana must be a string of 100 characters or fewer");
+        if (body.joinDate !== undefined && body.joinDate !== null && typeof body.joinDate !== "string")
+            throw HttpError.createBadRequest("joinDate must be a YYYY-MM-DD string");
 
         const studentId = normalizeStudentId(body.studentId);
         const email = normalizeStudentEmail(studentId, this.env.ALLOWED_EMAIL_DOMAIN);
 
-        if (await this.repository.findByStudentId(studentId))
-            throw HttpError.createBadRequest("This student ID is already registered");
-        if (await this.repository.findByEmail(email) || await this.accounts?.findByEmail(email))
-            throw HttpError.createBadRequest("This email is already registered to a member or external account");
-        if (await this.accounts?.findPendingInviteByEmail(email))
-            throw HttpError.createBadRequest("An external account invitation is already pending for this email address");
+        // 部員・外部アカウント・未受諾招待のどれとも重複しないことを確認する
+        if (await this.repository.findByStudentId(studentId) ||
+            await this.repository.findByEmail(email) ||
+            await this.accounts?.findByEmail(email) ||
+            await this.accounts?.findPendingInviteByEmail(email))
+            throw HttpError.createBadRequest("This student ID or email is already in use");
 
-        const joinDate = typeof body.joinDate === "string" && body.joinDate.trim()
-            ? body.joinDate.trim()
-            : new Date().toISOString().slice(0, 10);
+        const requestedDate = typeof body.joinDate === "string" ? body.joinDate.trim() : "";
+        const joinDate = requestedDate || new Date().toISOString().slice(0, 10);
         const parsedDate = new Date(`${joinDate}T00:00:00.000Z`);
         if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(joinDate) ||
             Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== joinDate)
@@ -173,7 +178,7 @@ export class MemberController extends IController {
         } catch (error: any) {
             // 事前チェック後の同時登録も UNIQUE 制約で守り、利用者には重複として返す
             if (String(error?.message).includes("UNIQUE"))
-                throw HttpError.createBadRequest("This student ID or email is already registered");
+                throw HttpError.createBadRequest("This student ID or email is already in use");
             throw error;
         }
 
