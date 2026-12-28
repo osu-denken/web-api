@@ -55,7 +55,7 @@ const EXECUTIVE_ROLES = Role.Manager | Role.Accountant | Role.ChiefClerk | Role.
 /** 部員の標準権限 */
 export const MEMBER_DEFAULT_PERMISSIONS =
     Permission.DiscordInviteView | Permission.MemberView | Permission.BlogEdit |
-    Permission.PrivatePostView | Permission.PrivatePostEdit | Permission.KnowledgeView,
+    Permission.PrivatePostView | Permission.PrivatePostEdit | Permission.KnowledgeView |
     Permission.ImageUpload | Permission.ImageDelete;
 
 /** 幹部の標準権限 */
