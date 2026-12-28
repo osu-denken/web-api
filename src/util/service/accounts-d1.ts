@@ -127,9 +127,27 @@ export class AccountRepository {
         createdBy: string;
         expiresAt: string;
     }): Promise<void> {
-        await this.db.prepare(
-            "INSERT INTO account_invites (token_hash, email, name, perm_bits, created_by, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
-        ).bind(input.tokenHash, input.email.toLowerCase(), input.name, input.permBits, input.createdBy, input.expiresAt).run();
+        const email = input.email.trim().toLowerCase();
+        const now = new Date().toISOString();
+        // 事前確認だけに頼らず、名簿・既存アカウント・有効な招待との重複をINSERT条件でも防ぐ。
+        const result = await this.db.prepare(
+            `INSERT INTO account_invites (token_hash, email, name, perm_bits, created_by, expires_at)
+             SELECT ?, ?, ?, ?, ?, ?
+             WHERE NOT EXISTS (SELECT 1 FROM members WHERE email = ? COLLATE NOCASE)
+               AND NOT EXISTS (SELECT 1 FROM accounts WHERE email = ? COLLATE NOCASE)
+               AND NOT EXISTS (
+                   SELECT 1 FROM account_invites
+                   WHERE email = ? COLLATE NOCASE
+                     AND accepted_at IS NULL
+                     AND expires_at > ?
+               )`
+        ).bind(
+            input.tokenHash, email, input.name, input.permBits, input.createdBy, input.expiresAt,
+            email, email, email, now
+        ).run();
+
+        if (!result.meta.changes)
+            throw HttpError.createBadRequest("An account, roster member, or pending invitation already uses this email address");
     }
 
     public async acceptInvite(tokenHash: string, firebaseUid: string, email: string): Promise<Account> {
