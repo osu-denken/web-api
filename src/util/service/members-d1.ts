@@ -159,27 +159,50 @@ export class MemberRepository {
         return row?.count ?? 0;
     }
 
+    /** 管理画面から直接追加する在籍部員。Firebase UID は初回ログイン時に紐づける。 */
+    public async createActive(member: {
+        studentId: string;
+        email: string;
+        name: string;
+        furigana: string | null;
+        approvedBy: number;
+        joinDate: string;
+    }): Promise<number> {
+        const now = new Date().toISOString();
+        const normalizedStudentId = normalizeStudentId(member.studentId);
+        const email = member.email.trim().toLowerCase();
+
+        // accounts / account_invites とのメール重複は INSERT 自体の条件に含める。
+        // Controller 側の事前チェックと合わせ、同時リクエストによる二重登録も防ぐ。
+        const result = await this.db.prepare(
+            `INSERT INTO members (
+                student_id, email, name, furigana, status, role_bits, perm_bits,
+                join_date, approved_by, approved_at, custom_data
+             )
+             SELECT ?, ?, ?, ?, 'active', ?, 0, ?, ?, ?, '{}'
+             WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE email = ? COLLATE NOCASE)
+               AND NOT EXISTS (
+                   SELECT 1 FROM account_invites
+                   WHERE email = ? COLLATE NOCASE
+                     AND accepted_at IS NULL
+                     AND expires_at > ?
+               )`
+        ).bind(
+            normalizedStudentId, email, member.name, member.furigana,
+            Role.Member, member.joinDate, member.approvedBy, now,
+            email, email, now
+        ).run();
+
+        if (!result.meta.changes)
+            throw HttpError.createBadRequest("This email is already assigned to an external account or pending invitation");
+        return Number(result.meta.last_row_id);
+    }
+
     /**
      * 仮登録。承認されるまで権限は付与されない。
      * 本人が認証済みで登録するので、その時点で Firebase と紐づける
      * @param member 学籍番号・メールアドレス・氏名・ふりがな・電話番号・Firebase Local ID・任意項目
      */
-
-    /** 管理画面から直接追加する在籍部員。Firebase 未連携で作成する。 */
-    public async createActive(member: {
-        studentId: string; email: string; name: string; furigana: string | null;
-        approvedBy: number; joinDate: string;
-    }): Promise<number> {
-        const result = await this.db.prepare(
-            `INSERT INTO members (student_id, email, name, furigana, status, role_bits, perm_bits, join_date, approved_by, approved_at, custom_data)
-             VALUES (?, ?, ?, ?, 'active', ?, 0, ?, ?, ?, '{}')`
-        ).bind(
-            normalizeStudentId(member.studentId), member.email.toLowerCase(), member.name,
-            member.furigana, Role.Member, member.joinDate, member.approvedBy, new Date().toISOString()
-        ).run();
-        return Number(result.meta.last_row_id);
-    }
-
     public async createPreActive(
         member: Pick<Member, "studentId" | "email" | "name" | "furigana" | "tel" | "localId" | "customData">
     ): Promise<void> {
