@@ -529,7 +529,7 @@ npx wrangler d1 migrations apply members --remote
 
 ### 必須のシークレット
 
-- **`GITHUB_TOKEN`**: GitHub API トークン。ブログ記事が格納されているリポジトリへの `repo` スコープと、Organization への招待を行うための `admin:org` スコープが必要である。
+- **`GITHUB_TOKEN`**: GitHub API トークン。ブログ記事が格納されているリポジトリと `osu-denken/knowledge` への Contents API 書き込み権限、および Organization への招待を行うための `admin:org` スコープが必要である。Fine-grained token を使う場合は `knowledge` リポジトリにも Contents: Read and write と Code: Read 権限を付ける。
 - **`FIREBASE_API_KEY`**: Firebase プロジェクトの Web API キー。
 - **`REGISTER_PASSPHRASE`**: 新規ユーザー登録時に使用する共通の合言葉。(招待コードを基本的に使うため、あまり使わない)
 - **`DISCORD_INVITE`**: Discord サーバーの招待コード。
