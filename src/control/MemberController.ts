@@ -120,6 +120,34 @@ export class MemberController extends IController {
      * @param localId Firebase Local ID
      * @param studentId 学籍番号
      */
+
+    /** 幹部が名簿へ直接部員を追加する。初期状態は在籍・一般部員とする。 */
+    public async create() {
+        const auth = await this.checkAuthAndPermission(Permission.MemberManage);
+        const body = await this.body<{ studentId?: string; name?: string; furigana?: string | null; joinDate?: string | null }>();
+        if (!body.studentId?.trim()) throw HttpError.createBadRequest("studentId is required");
+        if (!body.name?.trim() || body.name.trim().length > 100)
+            throw HttpError.createBadRequest("name is required and must be 100 characters or fewer");
+
+        const studentId = normalizeStudentId(body.studentId);
+        const email = normalizeStudentEmail(studentId, this.env.ALLOWED_EMAIL_DOMAIN);
+        if (await this.repository.findByStudentId(studentId))
+            throw HttpError.createBadRequest("This student ID is already registered");
+        if (await this.repository.findByEmail(email))
+            throw HttpError.createBadRequest("This email is already registered");
+
+        const joinDate = body.joinDate?.trim() || new Date().toISOString().slice(0, 10);
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(joinDate))
+            throw HttpError.createBadRequest("joinDate must be YYYY-MM-DD");
+
+        const id = await this.repository.createActive({
+            studentId, email, name: body.name.trim(), furigana: body.furigana?.trim() || null,
+            approvedBy: auth.member.id, joinDate
+        });
+        await logInfo(this.request!, this.env, "member_create", `Create member #${id} (${studentId}) by #${auth.member.id}`);
+        return createJsonResponse({ success: true, id });
+    }
+
     private async ensureNotRegistered(localId: string, studentId: string): Promise<void> {
         if (await this.repository.findByLocalId(localId))
             throw HttpError.createBadRequest("Already registered");
